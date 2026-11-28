@@ -1,6 +1,7 @@
 pub mod content;
 pub mod listing;
 pub mod paths;
+pub mod preview;
 pub mod search;
 pub mod watch;
 pub mod write;

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import type { ILink, ILinkProvider } from '@xterm/xterm';
 
 const probe = vi.hoisted(() => ({
   exits: [] as Array<(code: number) => void>,
@@ -14,6 +15,8 @@ const probe = vi.hoisted(() => ({
   terminals: [] as Array<{ options: Record<string, any> }>,
   fit: vi.fn(),
   fontFamilies: [] as string[],
+  linkProviders: [] as ILinkProvider[],
+  lines: [] as string[],
 }));
 
 vi.mock('@xterm/xterm', () => ({
@@ -32,11 +35,16 @@ vi.mock('@xterm/xterm', () => ({
       Object.defineProperty(store, '__fontFamily', { value: options.fontFamily, writable: true, enumerable: false });
       probe.terminals.push(this);
     }
-    buffer = { active: { getLine: () => null } };
+    buffer = {
+      active: {
+        getLine: (index: number) =>
+          probe.lines[index] === undefined ? null : { translateToString: () => probe.lines[index] },
+      },
+    };
     loadAddon() {}
     open(container: HTMLElement) { probe.openedContainers.push(container); }
     attachCustomKeyEventHandler(cb: (e: KeyboardEvent) => boolean) { probe.keyHandlers.push(cb); }
-    registerLinkProvider() {}
+    registerLinkProvider(provider: ILinkProvider) { probe.linkProviders.push(provider); }
     getSelection() { return probe.selection; }
     onSelectionChange(cb: () => void) { probe.selectionCbs.push(cb); return { dispose() {} }; }
     reset() {}
@@ -72,6 +80,12 @@ vi.mock('../../lib/tauri', () => ({
     setSetting: vi.fn(async () => {}),
     detectDefaultShell: vi.fn(async () => ''),
     takePendingOpenPaths: vi.fn(async () => []),
+    openInEditor: vi.fn(async () => {}),
+    openFileInSystemViewer: vi.fn(async () => {}),
+    readPreviewFile: vi.fn(async () => ({
+      kind: 'image', data_url: 'data:image/png;base64,AAAA', version: '1-4', size: 4,
+      path: '/tmp/abeoncode-images/c1d27a43.png', project_path: null,
+    })),
   },
 }));
 
@@ -637,5 +651,78 @@ describe('TerminalView supervisor kind', () => {
     act(() => { probe.sinks[1](new Uint8Array([5])); });
     expect(probe.writes).toEqual([new Uint8Array([5])]);
     expect(tauri.ptyKill).not.toHaveBeenCalled();
+  });
+});
+
+describe('TerminalView file links', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    probe.linkProviders = [];
+    probe.lines = [];
+    probe.focusCalls = 0;
+    probe.spawned = 0;
+    useStore.setState({ projects: [{ id: 1, name: 'P', path: '/p' }] as never, activeAgentPtyId: null });
+  });
+
+  const linksOn = (text: string): ILink[] => {
+    probe.lines = [text];
+    let links: ILink[] = [];
+    probe.linkProviders[0].provideLinks(1, found => { links = found ?? []; });
+    return links;
+  };
+
+  const ctrlClick = (link: ILink) => act(() => { link.activate({ ctrlKey: true } as MouseEvent, link.text); });
+
+  it('previews a pasted image in the app', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = linksOn('[Image] /tmp/abeoncode-images/c1d27a43.png');
+
+    ctrlClick(link);
+
+    expect(await screen.findByRole('dialog', { name: 'c1d27a43.png' })).toBeTruthy();
+    expect(tauri.readPreviewFile).toHaveBeenCalledWith(1, '/tmp/abeoncode-images/c1d27a43.png');
+    expect(tauri.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it('ignores a click without the modifier', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = linksOn('see docs/spec.md');
+
+    act(() => { link.activate({ ctrlKey: false } as MouseEvent, link.text); });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(tauri.readPreviewFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps sending code locations to the editor', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = linksOn('error at src/main.ts:10:2');
+
+    ctrlClick(link);
+
+    expect(tauri.openInEditor).toHaveBeenCalledWith('/p', 'src/main.ts', 10, 2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens a PDF in the system viewer', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = linksOn('saved docs/brief.pdf');
+
+    ctrlClick(link);
+
+    expect(tauri.openFileInSystemViewer).toHaveBeenCalledWith(1, 'docs/brief.pdf');
+  });
+
+  it('gives the keyboard back to the terminal when the preview closes', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = linksOn('/tmp/abeoncode-images/c1d27a43.png');
+    ctrlClick(link);
+    await screen.findByRole('dialog');
+    const before = probe.focusCalls;
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(probe.focusCalls).toBe(before + 1);
   });
 });

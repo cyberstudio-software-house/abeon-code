@@ -62,6 +62,15 @@ pub struct FileReadResponse {
     pub watch_dir: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/types/")]
+pub struct FilePreviewResponse {
+    #[serde(flatten)]
+    pub content: FileContent,
+    pub path: String,
+    pub project_path: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../../src/types/")]
 #[serde(rename_all = "camelCase")]

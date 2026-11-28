@@ -25,7 +25,7 @@ Tauri 2 + React 19 + Zustand 5 + Tailwind 4 desktop app for managing AI-CLI codi
   - `center/` — middle column: `CenterPanel` → `PaneLayout` (renders the pane tree: one `PaneBar` and one card frame per pane, one `TabPanel` content layer per tab, `PaneResizers`, `PaneDragOverlay` + `usePaneDrag` for the tab-drag gesture). `HeaderProjectRow` (project groups of the focused pane, mounted in `AppHeader`) and `useTabBarActions` (close guards, rename, menus, detach) live here too. **Tabs and panes are managed here.** `TerminalDrawerChrome` + `useTerminalDrawerShortcuts` render the per-session terminal drawer (layers computed by `lib/paneLayers.ts`, geometry in `lib/drawerGeometry.ts`).
   - `right/` — right column: Git panel (`GitSection` with tabs: working-tree changes / commit history via `GitHistory` + `CommitDiffDialog`), Actions list, runnable scripts. `RightPanel` swaps in `NotesPanel` while `notesPanelOpen`.
   - `notes/` — notes: `NotesPanel` (right-column list/editor), `NoteTiles`, `NoteEditor` (shared by panel and tab), `NoteTabView` (the `note` tab). Store in `store/notesSlice.ts`, helpers in `lib/noteText.ts`, change sync in `lib/useNotesSync.ts`. See "Notes".
-  - `files/` — file browser: `FilesPanel` (right-column header, search box, tree or results), `FileTree`, `FileSearchResults`, `FileEntryMenu`, `FileTabView` (the `file` tab) and `CodeEditor` (the only CodeMirror import). Store in `store/filesSlice.ts`. See "File browser".
+  - `files/` — file browser: `FilesPanel` (right-column header, search box, tree or results), `FileTree`, `FileSearchResults`, `FileEntryMenu`, `FileTabView` (the `file` tab) and `CodeEditor` (the only CodeMirror import); `FilePreviewDialog` is the terminal link preview (see "Terminal file links"). Store in `store/filesSlice.ts`. See "File browser".
   - `deploy/` — deployment tracking UI: `DeployStatusChip` (the sidebar row shows it compact, a paused one is a filled accent pill; the header shows it with a label, but while `DeployBanner` is on it is `flat`, a dot without a label and without the pill), `DeployDetailsDialog` (stages the flow has, blocker, log excerpt, „Wyślij do sesji” types a single-line summary into a chosen session PTY without Enter), `DeployBanner` (header, paused pipeline), `DeployFlowSection` (flow form inside `EditProjectDialog`), `FlowProposalCard` (agent proposals, rendered by `AppShell`), `openPipeline.ts`. State in `store/deploySlice.ts`, rules in `lib/deployStatus.ts` (`shownBlocker`, tones, priority), reload on `deploy://changed` in `lib/useDeploySync.ts` (mounted in `AppShell` and `DetachedShell`). Settings page: `settings/categories/DeployCategory.tsx` („Wdrożenia”). See "Deployment tracking".
   - `terminal/TerminalView.tsx` — xterm wrapper for any PTY (claude, action, shell); `useTerminalAppearance.ts` feeds it the persisted appearance settings.
   - `history/` — session history viewer (markdown blocks).
@@ -39,7 +39,7 @@ Tauri 2 + React 19 + Zustand 5 + Tailwind 4 desktop app for managing AI-CLI codi
 - `db/` — SQLite migrations + queries.
 - `pty/` — PTY spawning and lifecycle (claude / action / shell variants).
 - `sessions/` — session reading and watch; Claude Code JSONL format at top level, `sessions/codex/` holds the OpenAI Codex rollout adapter, and `sessions/opencode/` holds the read-only OpenCode SQLite adapter.
-- `files/` — file browser backend: `paths` (path safety), `listing` (directory listing + `IgnoreChecker`), `search`, `content` (read, classify, version), `write` (conflict-checked save), `watch` (shared directory watcher + dirty-file registry); `commands/files.rs` is the thin command layer. See "File browser".
+- `files/` — file browser backend: `paths` (path safety), `listing` (directory listing + `IgnoreChecker`), `search`, `content` (read, classify, version), `preview` (terminal link preview outside the project), `write` (conflict-checked save), `watch` (shared directory watcher + dirty-file registry); `commands/files.rs` is the thin command layer. See "File browser".
 - `deploy/` — deployment tracking backend (flows, trackings, proposals, the tracker); `ci/` holds the Bitbucket and GitHub readers. See "Deployment tracking".
 - `cli/` — the `abeon-code` subcommands run by the app binary: `notes.rs`, `flow.rs`, `deploy.rs`, `request.rs`/`open_input.rs` (open requests and the `abeon-code://` scheme), `installer.rs` (the wrapper script), `skill.rs` (the three bundled skills).
 - `git/` — git2 wrappers: `mod.rs` (status + working-tree diff), `history.rs` (branches, log, commit detail, per-commit file diff).
@@ -386,7 +386,7 @@ images read-only, binary/over 1 MiB as a message. Spec:
   never list it). On Windows a component containing `:` (alternate data streams) or ending in a dot
   or a space is refused too (`cfg(windows)`, never run here). A write to a missing file
   canonicalises the parent. Any new command that touches the disk must go through these two
-  functions.
+  functions. The one deliberate exception is the terminal link preview (see "Terminal file links").
 - **Reading** (`files/content.rs`): non-regular files (FIFO, directory) are refused before `open`, so
   a FIFO cannot hang the thread. The kinds are `text` (valid UTF-8, no NUL, ≤ 1 MiB), `image`
   (png/jpg/jpeg/gif/webp/svg ≤ 10 MiB, sent as a data URL; `IMAGE_TYPES` is the one table),
@@ -587,6 +587,27 @@ images read-only, binary/over 1 MiB as a message. Spec:
   the tab's „Spróbuj ponownie” exists only for a file that failed to load, it does not refresh a
   stale tab. The tree's „Spróbuj ponownie” re-lists a directory at once (the retry timer does it every
   3 s anyway).
+
+## Terminal file links
+
+`TerminalView` registers its own `ILinkProvider` (`FILE_PATH_RE`, optional `:line:col`); a
+Ctrl/Cmd+click goes through `fileLinkAction` (`lib/terminalFileLinks.ts`): images (any line) and
+Markdown without a line number open `FilePreviewDialog` (portal to `document.body`, Esc or a click
+on the backdrop closes it and gives the keyboard back to the terminal), `pdf` goes to the system
+viewer, everything else to `open_in_editor` as before. Spec:
+`docs/superpowers/specs/2026-11-28-terminal-file-preview-design.md`.
+
+- **Reads outside the project on purpose** (`files/preview.rs`, commands `read_preview_file` and
+  `open_file_in_system_viewer`): they take the raw path from the terminal (absolute, `~/…`, or
+  relative to the project) and canonicalise it; the extension is checked on the **resolved target**,
+  so a `x.png` symlink to a secret is refused. Reading allows only `IMAGE_TYPES` and
+  `MARKDOWN_EXTENSIONS` (limits and FIFO refusal from `content.rs`); the system viewer allows only
+  `SYSTEM_OPEN_EXTENSIONS` (`pdf`) and a regular file, never something `xdg-open` could execute.
+  Widening either list widens what the webview can read or launch.
+- `project_path` in `FilePreviewResponse` is set only when the target lies in the project and passes
+  `resolve_existing`; only then the dialog offers „Otwórz w zakładce” (the normal `file` tab).
+- Pasted images live in `/tmp/abeoncode-images` and are deleted when their PTY dies, so a link from
+  a closed session shows „Plik już nie istnieje”.
 
 ## Supervisor agent
 

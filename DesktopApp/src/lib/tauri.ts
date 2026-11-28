@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emit, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { Project, SessionMeta, ActiveSession, SessionActivity, SessionHistory, HistoryBlock, SubagentInfo, Action, ActionInput, ActionPatch, DetectedScript, GitStatus, GitUser, GitBranch, GitCommit, GitCommitDetail, ShellInfo, EditorInfo, DiffResult, UsageSummary, ProviderLimits, ClaudeOptions, Provider, ProviderInfo, Note, OpenRequest, SupervisorSnapshot, DiscordSetupStatus, DecisionEntry, SessionRebound, FileEntry, FileSearchResponse, FileReadResponse, FilesDirChangedEvent, DeployFlow, RepoFlow, DeployChangedEvent, TrackingView, ToolStatus, DeploySettings, ProposalView, ProposalOutcome } from '../types';
+import type { Project, SessionMeta, ActiveSession, SessionActivity, SessionHistory, HistoryBlock, SubagentInfo, Action, ActionInput, ActionPatch, DetectedScript, GitStatus, GitUser, GitBranch, GitCommit, GitCommitDetail, ShellInfo, EditorInfo, DiffResult, UsageSummary, ProviderLimits, ClaudeOptions, Provider, ProviderInfo, Note, OpenRequest, SupervisorSnapshot, DiscordSetupStatus, DecisionEntry, SessionRebound, FileEntry, FileSearchResponse, FileReadResponse, FilePreviewResponse, FilesDirChangedEvent, DeployFlow, RepoFlow, DeployChangedEvent, TrackingView, ToolStatus, DeploySettings, ProposalView, ProposalOutcome } from '../types';
 import type { NotesChangedEvent } from '../types/NotesChangedEvent';
 import type { ClickUpConnectionStatus } from '../types/ClickUpConnectionStatus';
 import type { ClickUpWorkspace } from '../types/ClickUpWorkspace';
@@ -52,6 +52,10 @@ export const tauri = {
     invoke<FileSearchResponse>('search_project_files', { projectId, query, sequence }),
   readProjectFile: (projectId: number, relPath: string) =>
     invoke<FileReadResponse>('read_project_file', { projectId, relPath }),
+  readPreviewFile: (projectId: number | null, path: string) =>
+    invoke<FilePreviewResponse>('read_preview_file', { projectId, path }),
+  openFileInSystemViewer: (projectId: number | null, path: string) =>
+    invoke<void>('open_file_in_system_viewer', { projectId, path }),
   projectFileVersion: (projectId: number, relPath: string) =>
     invoke<string | null>('project_file_version', { projectId, relPath }),
   writeProjectFile: (projectId: number, relPath: string, content: string, expectedVersion: string | null, force: boolean) =>

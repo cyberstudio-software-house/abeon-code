@@ -1,15 +1,16 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::db::projects_repo;
-use crate::domain::files::{FileEntry, FileReadResponse, FileSearchResponse};
+use crate::domain::files::{FileEntry, FilePreviewResponse, FileReadResponse, FileSearchResponse};
 use crate::error::{AppError, AppResult};
 use crate::files::paths::{resolve_existing, resolve_for_write, watch_dir_of};
 use crate::files::search::SearchGenerations;
 use crate::files::{
-    content, listing, search, write, MAX_TEXT_BYTES, SEARCH_LIMIT, SEARCH_VISIT_CAP,
+    content, listing, preview, search, write, MAX_TEXT_BYTES, SEARCH_LIMIT, SEARCH_VISIT_CAP,
 };
 use crate::state::AppState;
 
@@ -90,6 +91,34 @@ pub fn read_project_file(
 ) -> AppResult<FileReadResponse> {
     let root = project_root(&state, project_id)?;
     read_with_watch_dir(&root, &rel_path)
+}
+
+fn optional_project_root(state: &AppState, project_id: Option<i64>) -> AppResult<Option<PathBuf>> {
+    project_id.map(|id| project_root(state, id)).transpose()
+}
+
+#[tauri::command(async)]
+pub fn read_preview_file(
+    state: State<AppState>,
+    project_id: Option<i64>,
+    path: String,
+) -> AppResult<FilePreviewResponse> {
+    let root = optional_project_root(&state, project_id)?;
+    preview::read_preview(&path, root.as_deref(), dirs::home_dir().as_deref())
+}
+
+#[tauri::command(async)]
+pub fn open_file_in_system_viewer(
+    app: AppHandle,
+    state: State<AppState>,
+    project_id: Option<i64>,
+    path: String,
+) -> AppResult<()> {
+    let root = optional_project_root(&state, project_id)?;
+    let resolved = preview::resolve_system_open(&path, root.as_deref(), dirs::home_dir().as_deref())?;
+    app.opener()
+        .open_path(resolved.to_string_lossy(), None::<&str>)
+        .map_err(|error| AppError::Other(format!("open: {error}")))
 }
 
 #[tauri::command(async)]

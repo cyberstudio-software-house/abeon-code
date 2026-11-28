@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Terminal, type ILinkProvider, type ILink, type IBufferRange } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -14,6 +15,8 @@ import { formatTauriError } from '../../lib/errors';
 import { toast } from 'sonner';
 import { terminalOptions } from '../../lib/terminalAppearance';
 import { useTerminalAppearance } from './useTerminalAppearance';
+import { fileLinkAction } from '../../lib/terminalFileLinks';
+import { FilePreviewDialog } from '../files/FilePreviewDialog';
 
 type Props = {
   projectId?: number;
@@ -33,6 +36,8 @@ type Props = {
 
 const FILE_PATH_RE = /((?:\.\.?\/|~\/|\/|[\w@.-]+\/)[\w@.\/-]*\.\w{1,10})(?::(\d+)(?::(\d+))?|\((\d+)[,:](\d+)\))?/g;
 
+type FileLink = { path: string; line?: number; col?: number };
+
 function isModClick(e: MouseEvent) {
   return e.ctrlKey || e.metaKey;
 }
@@ -49,7 +54,7 @@ function readAppEnv(): AppEnv {
   };
 }
 
-function createFilePathProvider(term: Terminal, projectPathRef: { current: string }): ILinkProvider {
+function createFilePathProvider(term: Terminal, openFileLink: (link: FileLink) => void): ILinkProvider {
   return {
     provideLinks(bufferLineNumber, callback) {
       const line = term.buffer.active.getLine(bufferLineNumber - 1);
@@ -77,9 +82,7 @@ function createFilePathProvider(term: Terminal, projectPathRef: { current: strin
           text: m[0],
           activate(event) {
             if (!isModClick(event)) return;
-            tauri.openInEditor(projectPathRef.current, filePath, lineNum, colNum).catch(err =>
-              console.warn('[link] open_in_editor failed:', err)
-            );
+            openFileLink({ path: filePath, line: lineNum, col: colNum });
           },
         });
       }
@@ -101,6 +104,22 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
   const projectPath = useStore(s => projectId == null ? '' : s.projects.find(p => p.id === projectId)?.path ?? '');
   const projectPathRef = useRef(projectPath);
   projectPathRef.current = projectPath;
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const openFileLinkRef = useRef<(link: FileLink) => void>(() => {});
+  openFileLinkRef.current = ({ path, line, col }) => {
+    const action = fileLinkAction(path, line);
+    if (action === 'preview') {
+      setPreviewPath(path);
+      return;
+    }
+    if (action === 'system') {
+      tauri.openFileInSystemViewer(projectId ?? null, path).catch(() => toast.error('Nie udało się otworzyć pliku PDF'));
+      return;
+    }
+    tauri.openInEditor(projectPathRef.current, path, line, col).catch(err =>
+      console.warn('[link] open_in_editor failed:', err)
+    );
+  };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -116,6 +135,10 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
   onExitRef.current = onExit;
   const appearance = useTerminalAppearance();
   const [appEnv, setAppEnv] = useState(readAppEnv);
+  const closePreview = useCallback(() => {
+    setPreviewPath(null);
+    if (visibleRef.current && claimsKeyboardRef.current) termRef.current?.focus();
+  }, []);
   const options = useMemo(
     () => terminalOptions(appearance, appEnv.appTheme, appEnv.accent),
     [appearance, appEnv],
@@ -160,7 +183,7 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
       if (copyOnSelectTimer !== undefined) clearTimeout(copyOnSelectTimer);
       offSelectionChange.dispose();
     });
-    term.registerLinkProvider(createFilePathProvider(term, projectPathRef));
+    term.registerLinkProvider(createFilePathProvider(term, link => openFileLinkRef.current(link)));
     fit.fit();
     if (visibleRef.current && claimsKeyboardRef.current) term.focus();
     termRef.current = term;
@@ -426,8 +449,14 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
   }, []);
 
   return (
-    <div className="h-full w-full p-4 pb-6" style={{ backgroundColor: options.theme.background }}>
-      <div ref={containerRef} className="h-full w-full" />
-    </div>
+    <>
+      <div className="h-full w-full p-4 pb-6" style={{ backgroundColor: options.theme.background }}>
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
+      {previewPath !== null && createPortal(
+        <FilePreviewDialog projectId={projectId ?? null} path={previewPath} onClose={closePreview} />,
+        document.body,
+      )}
+    </>
   );
 }

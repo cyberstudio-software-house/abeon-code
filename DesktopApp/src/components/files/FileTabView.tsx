@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { useStore } from '../../store';
 import { isFileDirty, type FileBufferView } from '../../store/filesSlice';
 import type { Tab } from '../../store/tabsSlice';
-import { fileName, isMarkdownPath } from '../../lib/fileText';
+import { fileName, formatFileSize, isMarkdownPath } from '../../lib/fileText';
 import { Markdown } from '../history/Markdown';
 import { Kbd } from '../shared/Kbd';
 import { formatBinding } from '../../lib/shortcuts';
@@ -18,12 +18,6 @@ const CodeEditor = lazy(() => import('./CodeEditor').then(module => ({ default: 
 
 const SAVED_FLASH_MS = 2000;
 const SAVE_HINT = formatBinding('mod+s');
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function CenteredMessage({ children }: { children: React.ReactNode }) {
   return <div className="grid h-full place-items-center px-6 text-center text-[13px] text-muted">{children}</div>;
@@ -41,10 +35,10 @@ function DiskBar({ message, hint, children }: { message: string; hint?: string; 
 
 function NonTextView({ view, path }: { view: Exclude<FileBufferView, { kind: 'text' }>; path: string }) {
   if (view.kind === 'tooLarge') {
-    return <CenteredMessage>{`Plik jest za duży, aby go otworzyć (${formatSize(view.size)})`}</CenteredMessage>;
+    return <CenteredMessage>{`Plik jest za duży, aby go otworzyć (${formatFileSize(view.size)})`}</CenteredMessage>;
   }
   if (view.kind === 'binary') {
-    return <CenteredMessage>{`Plik binarny (${formatSize(view.size)})`}</CenteredMessage>;
+    return <CenteredMessage>{`Plik binarny (${formatFileSize(view.size)})`}</CenteredMessage>;
   }
   return (
     <div className="flex h-full min-h-0 items-center justify-center overflow-hidden bg-bg p-4">

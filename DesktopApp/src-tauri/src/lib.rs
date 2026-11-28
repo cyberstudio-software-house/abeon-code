@@ -119,6 +119,8 @@ pub fn run() {
             commands::files::list_project_dir,
             commands::files::search_project_files,
             commands::files::read_project_file,
+            commands::files::read_preview_file,
+            commands::files::open_file_in_system_viewer,
             commands::files::project_file_version,
             commands::files::write_project_file,
             commands::files::watch_project_dir,
