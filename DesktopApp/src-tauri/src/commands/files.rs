@@ -108,6 +108,16 @@ pub fn read_preview_file(
 }
 
 #[tauri::command(async)]
+pub fn file_link_exists(
+    state: State<AppState>,
+    project_id: Option<i64>,
+    path: String,
+) -> AppResult<bool> {
+    let root = optional_project_root(&state, project_id)?;
+    Ok(preview::link_target_exists(&path, root.as_deref(), dirs::home_dir().as_deref()))
+}
+
+#[tauri::command(async)]
 pub fn open_file_in_system_viewer(
     app: AppHandle,
     state: State<AppState>,

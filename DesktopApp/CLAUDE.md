@@ -597,13 +597,26 @@ on the backdrop closes it and gives the keyboard back to the terminal), `pdf` go
 viewer, everything else to `open_in_editor` as before. Spec:
 `docs/superpowers/specs/2026-11-28-terminal-file-preview-design.md`.
 
+- **Paths that do not fit in one row** (`scanFileLinks` in `lib/terminalFileLinks.ts`): rows the
+  terminal wrapped itself (`isWrapped`) are read as one line, as `WebLinksAddon` does. Claude Code
+  draws its screen with cursor moves and breaks a long path itself, also after a `-`, so no
+  `isWrapped` is set: the first part ends at the right edge (at `cols` in answers, two columns short
+  in the prompt box) and the rest starts on the next row after the indentation. A row whose last
+  character is a path character within the last `HARD_BREAK_EDGE_COLUMNS` (4) columns, followed by
+  a row that goes on with a path character, is joined (at most `MAX_HARD_BREAKS` in each
+  direction). A match that crosses such a break is only a candidate: the provider asks
+  `file_link_exists` and uses it only when the file exists, otherwise it keeps the row's own links,
+  because a sentence can end with a path at the edge and go on with a word (`src/a.ts` + `i` would
+  read as `src/a.tsi`). Only rows with a candidate wait for this IPC; the rest answer at once.
+
 - **Reads outside the project on purpose** (`files/preview.rs`, commands `read_preview_file` and
   `open_file_in_system_viewer`): they take the raw path from the terminal (absolute, `~/…`, or
   relative to the project) and canonicalise it; the extension is checked on the **resolved target**,
   so a `x.png` symlink to a secret is refused. Reading allows only `IMAGE_TYPES` and
   `MARKDOWN_EXTENSIONS` (limits and FIFO refusal from `content.rs`); the system viewer allows only
   `SYSTEM_OPEN_EXTENSIONS` (`pdf`) and a regular file, never something `xdg-open` could execute.
-  Widening either list widens what the webview can read or launch.
+  Widening either list widens what the webview can read or launch. `file_link_exists` resolves the
+  same way and tells whether any regular file exists, whatever its type; it reads nothing.
 - `project_path` in `FilePreviewResponse` is set only when the target lies in the project and passes
   `resolve_existing`; only then the dialog offers „Otwórz w zakładce” (the normal `file` tab).
 - Pasted images live in `/tmp/abeoncode-images` and are deleted when their PTY dies, so a link from

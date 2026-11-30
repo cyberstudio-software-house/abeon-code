@@ -121,6 +121,7 @@ pub fn run() {
             commands::files::read_project_file,
             commands::files::read_preview_file,
             commands::files::open_file_in_system_viewer,
+            commands::files::file_link_exists,
             commands::files::project_file_version,
             commands::files::write_project_file,
             commands::files::watch_project_dir,

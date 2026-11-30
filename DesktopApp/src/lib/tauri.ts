@@ -56,6 +56,8 @@ export const tauri = {
     invoke<FilePreviewResponse>('read_preview_file', { projectId, path }),
   openFileInSystemViewer: (projectId: number | null, path: string) =>
     invoke<void>('open_file_in_system_viewer', { projectId, path }),
+  fileLinkExists: (projectId: number | null, path: string) =>
+    invoke<boolean>('file_link_exists', { projectId, path }),
   projectFileVersion: (projectId: number, relPath: string) =>
     invoke<string | null>('project_file_version', { projectId, relPath }),
   writeProjectFile: (projectId: number, relPath: string, content: string, expectedVersion: string | null, force: boolean) =>

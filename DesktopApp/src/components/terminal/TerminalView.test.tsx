@@ -16,7 +16,7 @@ const probe = vi.hoisted(() => ({
   fit: vi.fn(),
   fontFamilies: [] as string[],
   linkProviders: [] as ILinkProvider[],
-  lines: [] as string[],
+  lines: [] as Array<string | { text: string; wrapped: boolean }>,
 }));
 
 vi.mock('@xterm/xterm', () => ({
@@ -37,8 +37,16 @@ vi.mock('@xterm/xterm', () => ({
     }
     buffer = {
       active: {
-        getLine: (index: number) =>
-          probe.lines[index] === undefined ? null : { translateToString: () => probe.lines[index] },
+        getLine: (index: number) => {
+          const entry = probe.lines[index];
+          if (entry === undefined) return null;
+          const { text, wrapped } = typeof entry === 'string' ? { text: entry, wrapped: false } : entry;
+          return {
+            length: 80,
+            isWrapped: wrapped,
+            getCell: (x: number) => ({ getChars: () => text[x] ?? '', getWidth: () => 1 }),
+          };
+        },
       },
     };
     loadAddon() {}
@@ -82,6 +90,7 @@ vi.mock('../../lib/tauri', () => ({
     takePendingOpenPaths: vi.fn(async () => []),
     openInEditor: vi.fn(async () => {}),
     openFileInSystemViewer: vi.fn(async () => {}),
+    fileLinkExists: vi.fn(async () => true),
     readPreviewFile: vi.fn(async () => ({
       kind: 'image', data_url: 'data:image/png;base64,AAAA', version: '1-4', size: 4,
       path: '/tmp/abeoncode-images/c1d27a43.png', project_path: null,
@@ -711,6 +720,43 @@ describe('TerminalView file links', () => {
     ctrlClick(link);
 
     expect(tauri.openFileInSystemViewer).toHaveBeenCalledWith(1, 'docs/brief.pdf');
+  });
+
+  const BROKEN_IMAGE = [
+    `● Obrazek zapisany w ${'/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png'.slice(0, 80 - 21)}`,
+    `  ${'/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png'.slice(80 - 21)} gotowe`,
+  ];
+
+  const linksOnRow = (lines: string[], lineNumber: number): Promise<ILink[]> => {
+    probe.lines = lines;
+    return new Promise(resolve => {
+      probe.linkProviders[0].provideLinks(lineNumber, found => resolve(found ?? []));
+    });
+  };
+
+  it('opens a path Claude broke at the edge of the terminal', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const [link] = await linksOnRow(BROKEN_IMAGE, 2);
+
+    ctrlClick(link);
+
+    expect(await screen.findByRole('dialog', { name: 'c1d27a43.png' })).toBeTruthy();
+    expect(tauri.fileLinkExists).toHaveBeenCalledWith(1, '/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png');
+    expect(tauri.readPreviewFile).toHaveBeenCalledWith(1, '/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png');
+    expect(link.range).toEqual({ start: { x: 22, y: 1 }, end: { x: 5, y: 2 } });
+  });
+
+  it('keeps the link of the row when the joined path does not exist', async () => {
+    vi.mocked(tauri.fileLinkExists).mockResolvedValueOnce(false);
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const own = 'src/lib/terminalFileLinks.ts';
+    const lines = [`● ${'Zmienilem plik'.padEnd(80 - 2 - own.length)}${own}`, '  i dodalem testy.'];
+
+    const links = await linksOnRow(lines, 1);
+    ctrlClick(links[0]);
+
+    expect(links).toHaveLength(1);
+    expect(tauri.openInEditor).toHaveBeenCalledWith('/p', own, undefined, undefined);
   });
 
   it('gives the keyboard back to the terminal when the preview closes', async () => {

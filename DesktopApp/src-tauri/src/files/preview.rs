@@ -44,6 +44,10 @@ pub fn resolve_system_open(
     Ok(path)
 }
 
+pub fn link_target_exists(raw: &str, project_root: Option<&Path>, home: Option<&Path>) -> bool {
+    resolve_link_path(raw, project_root, home).is_ok_and(|path| path.is_file())
+}
+
 fn resolve_link_path(
     raw: &str,
     project_root: Option<&Path>,
@@ -255,5 +259,28 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let error = resolve_system_open(&dir.to_string_lossy(), None, None).unwrap_err();
         assert!(matches!(error, AppError::InvalidPath { ref reason, .. } if reason == NOT_REGULAR_FILE));
+    }
+
+    #[test]
+    fn link_target_exists_for_files_of_any_type() {
+        let project = tempdir().unwrap();
+        let home = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        write(project.path(), "src/main.rs", b"fn main() {}");
+        write(home.path(), "notes/todo.txt", b"x");
+        let absolute = write(outside.path(), "shot.png", PNG);
+        assert!(link_target_exists("src/main.rs", Some(project.path()), None));
+        assert!(link_target_exists("~/notes/todo.txt", None, Some(home.path())));
+        assert!(link_target_exists(&absolute.to_string_lossy(), None, None));
+    }
+
+    #[test]
+    fn link_target_does_not_exist_for_missing_paths_and_directories() {
+        let project = tempdir().unwrap();
+        std::fs::create_dir(project.path().join("conf.d")).unwrap();
+        assert!(!link_target_exists("src/main.rsi", Some(project.path()), None));
+        assert!(!link_target_exists("conf.d", Some(project.path()), None));
+        assert!(!link_target_exists("src/main.rs", None, None));
+        assert!(!link_target_exists("~/a.txt", None, None));
     }
 }

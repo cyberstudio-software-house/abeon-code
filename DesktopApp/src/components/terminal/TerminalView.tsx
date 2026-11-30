@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Terminal, type ILinkProvider, type ILink, type IBufferRange } from '@xterm/xterm';
+import { Terminal, type ILinkProvider, type ILink } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -15,7 +15,13 @@ import { formatTauriError } from '../../lib/errors';
 import { toast } from 'sonner';
 import { terminalOptions } from '../../lib/terminalAppearance';
 import { useTerminalAppearance } from './useTerminalAppearance';
-import { fileLinkAction } from '../../lib/terminalFileLinks';
+import {
+  fileLinkAction,
+  mergeJoinedLinks,
+  scanFileLinks,
+  terminalRowFromLine,
+  type FileLinkHit,
+} from '../../lib/terminalFileLinks';
 import { FilePreviewDialog } from '../files/FilePreviewDialog';
 
 type Props = {
@@ -34,9 +40,12 @@ type Props = {
   onExit?: (code: number) => void;
 };
 
-const FILE_PATH_RE = /((?:\.\.?\/|~\/|\/|[\w@.-]+\/)[\w@.\/-]*\.\w{1,10})(?::(\d+)(?::(\d+))?|\((\d+)[,:](\d+)\))?/g;
-
 type FileLink = { path: string; line?: number; col?: number };
+
+type FileLinkHandlers = {
+  open: (link: FileLink) => void;
+  exists: (path: string) => Promise<boolean>;
+};
 
 function isModClick(e: MouseEvent) {
   return e.ctrlKey || e.metaKey;
@@ -54,39 +63,30 @@ function readAppEnv(): AppEnv {
   };
 }
 
-function createFilePathProvider(term: Terminal, openFileLink: (link: FileLink) => void): ILinkProvider {
+function createFilePathProvider(term: Terminal, handlers: FileLinkHandlers): ILinkProvider {
+  const toLink = (hit: FileLinkHit): ILink => ({
+    range: { start: hit.start, end: hit.end },
+    text: hit.text,
+    activate(event) {
+      if (!isModClick(event)) return;
+      handlers.open({ path: hit.path, line: hit.line, col: hit.col });
+    },
+  });
   return {
     provideLinks(bufferLineNumber, callback) {
-      const line = term.buffer.active.getLine(bufferLineNumber - 1);
-      if (!line) { callback(undefined); return; }
-      const text = line.translateToString();
-      const links: ILink[] = [];
-      let m: RegExpExecArray | null;
-      FILE_PATH_RE.lastIndex = 0;
-      while ((m = FILE_PATH_RE.exec(text)) !== null) {
-        const before = text.substring(Math.max(0, m.index - 10), m.index);
-        if (/:\/\//.test(before)) continue;
-
-        const filePath = m[1];
-        const lineNum = m[2] ? parseInt(m[2]) : m[4] ? parseInt(m[4]) : undefined;
-        const colNum = m[3] ? parseInt(m[3]) : m[5] ? parseInt(m[5]) : undefined;
-        const startX = m.index + 1;
-        const endX = m.index + m[0].length;
-        const range: IBufferRange = {
-          start: { x: startX, y: bufferLineNumber },
-          end: { x: endX, y: bufferLineNumber },
-        };
-
-        links.push({
-          range,
-          text: m[0],
-          activate(event) {
-            if (!isModClick(event)) return;
-            openFileLink({ path: filePath, line: lineNum, col: colNum });
-          },
-        });
+      const readRow = (index: number) => {
+        const line = term.buffer.active.getLine(index);
+        return line ? terminalRowFromLine(line) : undefined;
+      };
+      const { links, joined } = scanFileLinks(readRow, bufferLineNumber - 1, term.cols);
+      const reply = (hits: FileLinkHit[]) => callback(hits.length > 0 ? hits.map(toLink) : undefined);
+      if (joined.length === 0) {
+        reply(links);
+        return;
       }
-      callback(links.length > 0 ? links : undefined);
+      Promise.all(joined.map(hit => handlers.exists(hit.path))).then(found =>
+        reply(mergeJoinedLinks(links, joined, found)),
+      );
     },
   };
 }
@@ -120,6 +120,12 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
       console.warn('[link] open_in_editor failed:', err)
     );
   };
+  const fileLinkExistsRef = useRef<(path: string) => Promise<boolean>>(async () => false);
+  fileLinkExistsRef.current = path =>
+    tauri.fileLinkExists(projectId ?? null, path).catch(err => {
+      console.warn('[link] file_link_exists failed:', err);
+      return false;
+    });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -183,7 +189,10 @@ export function TerminalView({ projectId, kind, ptyId, provider, sessionId, fres
       if (copyOnSelectTimer !== undefined) clearTimeout(copyOnSelectTimer);
       offSelectionChange.dispose();
     });
-    term.registerLinkProvider(createFilePathProvider(term, link => openFileLinkRef.current(link)));
+    term.registerLinkProvider(createFilePathProvider(term, {
+      open: link => openFileLinkRef.current(link),
+      exists: path => fileLinkExistsRef.current(path),
+    }));
     fit.fit();
     if (visibleRef.current && claimsKeyboardRef.current) term.focus();
     termRef.current = term;
