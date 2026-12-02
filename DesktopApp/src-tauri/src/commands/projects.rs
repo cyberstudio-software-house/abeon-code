@@ -14,16 +14,25 @@ pub fn list_projects(state: State<AppState>) -> AppResult<Vec<Project>> {
 
 #[tauri::command]
 pub fn add_project(state: State<AppState>, name: String, path: String) -> AppResult<Project> {
-    let p = PathBuf::from(&path);
+    let c = state.db.get()?;
+    add_existing(&c, &name, &path, dirs::home_dir().as_deref())
+}
+
+pub fn add_existing(
+    conn: &rusqlite::Connection,
+    name: &str,
+    path: &str,
+    home: Option<&Path>,
+) -> AppResult<Project> {
+    let p = expand_home(path, home);
     if !p.is_dir() {
         return Err(AppError::InvalidPath {
-            path: path.clone(),
+            path: path.to_string(),
             reason: "katalog nie istnieje".into(),
         });
     }
     let claude_dir = encode_project_path(&p);
-    let c = state.db.get()?;
-    repo::insert(&c, &name, &path, &claude_dir, None)
+    repo::insert(conn, name, &p.to_string_lossy(), &claude_dir, None)
 }
 
 #[tauri::command]
@@ -81,11 +90,11 @@ pub fn find_or_create_project(state: State<AppState>, path: String) -> AppResult
     find_or_create(&c, &path)
 }
 
-fn expand_home(raw: &str, home: Option<&Path>) -> PathBuf {
+pub(crate) fn expand_home(raw: &str, home: Option<&Path>) -> PathBuf {
     match home {
         Some(h) if raw == "~" => h.to_path_buf(),
         Some(h) => match raw.strip_prefix("~/") {
-            Some(rest) => h.join(rest),
+            Some(rest) => h.join(rest.trim_start_matches('/')),
             None => PathBuf::from(raw),
         },
         None => PathBuf::from(raw),
@@ -252,7 +261,21 @@ mod tests {
         std::fs::create_dir(home.path().join("sub")).unwrap();
         create_new(&c, "~/sub", "a", Some(home.path())).unwrap();
         create_new(&c, "~", "b", Some(home.path())).unwrap();
+        create_new(&c, "~//sub", "c", Some(home.path())).unwrap();
         assert!(home.path().join("sub/a").is_dir());
         assert!(home.path().join("b").is_dir());
+        assert!(home.path().join("sub/c").is_dir());
+    }
+
+    #[test]
+    fn adds_an_existing_directory_expanding_tilde() {
+        let c = conn();
+        let home = tempdir().unwrap();
+        std::fs::create_dir(home.path().join("jest")).unwrap();
+        let p = add_existing(&c, "jest", "~/jest", Some(home.path())).unwrap();
+        assert_eq!(p.path, home.path().join("jest").to_string_lossy());
+        let plain = home.path().join("jest").to_string_lossy().to_string();
+        let err = add_existing(&c, "brak", &format!("{plain}-brak"), Some(home.path())).unwrap_err();
+        assert!(err.to_string().contains("katalog nie istnieje"));
     }
 }

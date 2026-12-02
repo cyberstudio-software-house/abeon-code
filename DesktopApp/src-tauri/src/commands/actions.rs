@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use tauri::State;
+use crate::commands::projects::expand_home;
 use crate::domain::{Action, ActionInput, ActionPatch};
 use crate::detectors::{detect_all, DetectedScript};
 use crate::error::AppResult;
@@ -14,7 +14,7 @@ pub fn list_actions(state: State<AppState>, project_id: i64) -> AppResult<Vec<Ac
 
 #[tauri::command(async)]
 pub fn detect_scripts(project_path: String) -> AppResult<Vec<DetectedScript>> {
-    Ok(detect_all(&PathBuf::from(project_path)))
+    Ok(detect_all(&expand_home(&project_path, dirs::home_dir().as_deref())))
 }
 
 #[tauri::command]
