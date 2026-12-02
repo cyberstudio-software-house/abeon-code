@@ -13,7 +13,8 @@ export type FileLinkHit = {
   start: CellPosition;
   end: CellPosition;
 };
-export type FileLinkScan = { links: FileLinkHit[]; joined: FileLinkHit[] };
+export type JoinedFileLink = FileLinkHit & { breaksInsidePath: boolean };
+export type FileLinkScan = { links: FileLinkHit[]; joined: JoinedFileLink[] };
 export type BufferLineLike = {
   length: number;
   isWrapped: boolean;
@@ -28,6 +29,7 @@ const IMAGE_PATH_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const SYSTEM_VIEWER_PATH_RE = /\.pdf$/i;
 const FILE_PATH_RE = /((?:\.\.?\/|~\/|\/|[\w@.-]+\/)[\w@.\/-]*\.\w{1,10})(?::(\d+)(?::(\d+))?|\((\d+)[,:](\d+)\))?/g;
 const URL_SCHEME_RE = /:\/\//;
+const TRAILING_PUNCTUATION_RE = /^[.,;:!?)\]}'"`]*$/;
 const PATH_CHAR_RE = /[\w@.\/~-]/;
 const HARD_BREAK_EDGE_COLUMNS = 4;
 const MAX_HARD_BREAKS = 3;
@@ -86,15 +88,27 @@ export function scanFileLinks(
   if (units.length === 1) return { links, joined: [] };
 
   const { text, cells, breaks } = joinUnits(units);
-  const joined = findPaths(text, cells)
-    .filter(found => touchesRow(found) && breaks.some(at => found.from < at && at < found.to))
-    .map(found => found.hit);
+  const joined = findPaths(text, cells).flatMap(found => {
+    const at = breaks.find(index => found.from < index && index < found.to);
+    if (at === undefined || !touchesRow(found)) return [];
+    return [{ ...found.hit, breaksInsidePath: endsInsidePath(text.slice(found.from, at)) }];
+  });
   return { links, joined };
 }
 
-export function mergeJoinedLinks(links: FileLinkHit[], joined: FileLinkHit[], exists: boolean[]): FileLinkHit[] {
-  const confirmed = joined.filter((_, index) => exists[index]);
-  return [...links.filter(link => !confirmed.some(other => overlaps(link, other))), ...confirmed];
+export function mergeJoinedLinks(links: FileLinkHit[], joined: JoinedFileLink[], exists: boolean[]): FileLinkHit[] {
+  const used = joined.filter((link, index) => link.breaksInsidePath || exists[index]);
+  return [...links.filter(link => !used.some(other => overlaps(link, other))), ...used];
+}
+
+function endsInsidePath(head: string): boolean {
+  if (!head.includes('/')) return false;
+  const pattern = new RegExp(FILE_PATH_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(head)) !== null) {
+    if (TRAILING_PUNCTUATION_RE.test(head.slice(match.index + match[0].length))) return false;
+  }
+  return true;
 }
 
 function unitAt(row: (index: number) => TerminalRow | undefined, y: number): Unit | undefined {

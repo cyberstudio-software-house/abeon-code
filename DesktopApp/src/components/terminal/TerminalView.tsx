@@ -80,11 +80,11 @@ function createFilePathProvider(term: Terminal, handlers: FileLinkHandlers): ILi
       };
       const { links, joined } = scanFileLinks(readRow, bufferLineNumber - 1, term.cols);
       const reply = (hits: FileLinkHit[]) => callback(hits.length > 0 ? hits.map(toLink) : undefined);
-      if (joined.length === 0) {
-        reply(links);
+      if (joined.every(hit => hit.breaksInsidePath)) {
+        reply(mergeJoinedLinks(links, joined, []));
         return;
       }
-      Promise.all(joined.map(hit => handlers.exists(hit.path))).then(found =>
+      Promise.all(joined.map(hit => (hit.breaksInsidePath ? true : handlers.exists(hit.path)))).then(found =>
         reply(mergeJoinedLinks(links, joined, found)),
       );
     },

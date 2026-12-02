@@ -722,10 +722,7 @@ describe('TerminalView file links', () => {
     expect(tauri.openFileInSystemViewer).toHaveBeenCalledWith(1, 'docs/brief.pdf');
   });
 
-  const BROKEN_IMAGE = [
-    `● Obrazek zapisany w ${'/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png'.slice(0, 80 - 21)}`,
-    `  ${'/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png'.slice(80 - 21)} gotowe`,
-  ];
+  const IMAGE = '/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png';
 
   const linksOnRow = (lines: string[], lineNumber: number): Promise<ILink[]> => {
     probe.lines = lines;
@@ -734,16 +731,29 @@ describe('TerminalView file links', () => {
     });
   };
 
-  it('opens a path Claude broke at the edge of the terminal', async () => {
+  it('opens a path Claude broke inside it without asking the disk', async () => {
     await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
-    const [link] = await linksOnRow(BROKEN_IMAGE, 2);
+    const lines = [`● Obrazek z sesji zapisany jest w pliku ${IMAGE.slice(0, 40)}`, `  ${IMAGE.slice(40)} gotowe`];
 
+    const [link] = await linksOnRow(lines, 2);
     ctrlClick(link);
 
     expect(await screen.findByRole('dialog', { name: 'c1d27a43.png' })).toBeTruthy();
-    expect(tauri.fileLinkExists).toHaveBeenCalledWith(1, '/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png');
-    expect(tauri.readPreviewFile).toHaveBeenCalledWith(1, '/tmp/abeoncode-images/c1d27a43-abcd-433b-8d59-6ff2b753bfaa.png');
-    expect(link.range).toEqual({ start: { x: 22, y: 1 }, end: { x: 5, y: 2 } });
+    expect(tauri.readPreviewFile).toHaveBeenCalledWith(1, IMAGE);
+    expect(tauri.fileLinkExists).not.toHaveBeenCalled();
+    expect(link.range).toEqual({ start: { x: 41, y: 1 }, end: { x: 24, y: 2 } });
+  });
+
+  it('asks the disk when the first part already looks like a whole path', async () => {
+    await act(async () => { render(<TerminalView projectId={1} kind="agent" sessionId="s1" visible focused />); });
+    const lines = [`● Obrazek zapisany: ${IMAGE.slice(0, 60)}`, `  ${IMAGE.slice(60)} gotowe`];
+
+    const [link] = await linksOnRow(lines, 1);
+    ctrlClick(link);
+
+    expect(tauri.fileLinkExists).toHaveBeenCalledWith(1, IMAGE);
+    expect(tauri.readPreviewFile).toHaveBeenCalledWith(1, IMAGE);
+    expect(link.range).toEqual({ start: { x: 21, y: 1 }, end: { x: 4, y: 2 } });
   });
 
   it('keeps the link of the row when the joined path does not exist', async () => {

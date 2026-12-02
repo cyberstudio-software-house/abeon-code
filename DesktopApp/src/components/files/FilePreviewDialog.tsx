@@ -147,7 +147,7 @@ export function FilePreviewDialog({ projectId, path, onClose }: Props) {
             <Centered>
               <div className="flex flex-col items-center gap-2">
                 <span className="text-fg-secondary">Plik już nie istnieje</span>
-                <span className="text-[12px]">Obrazki wklejone do sesji są usuwane po jej zamknięciu.</span>
+                <span className="text-[12px]">Pliki tymczasowe sesji, np. wklejone obrazki, są usuwane po jej zamknięciu.</span>
               </div>
             </Centered>
           )}

@@ -605,10 +605,15 @@ viewer, everything else to `open_in_editor` as before. Spec:
   in the prompt box) and the rest starts on the next row after the indentation. A row whose last
   character is a path character within the last `HARD_BREAK_EDGE_COLUMNS` (4) columns, followed by
   a row that goes on with a path character, is joined (at most `MAX_HARD_BREAKS` in each
-  direction). A match that crosses such a break is only a candidate: the provider asks
-  `file_link_exists` and uses it only when the file exists, otherwise it keeps the row's own links,
-  because a sentence can end with a path at the edge and go on with a word (`src/a.ts` + `i` would
-  read as `src/a.tsi`). Only rows with a candidate wait for this IPC; the rest answer at once.
+  direction). A match that crosses such a break is used at once when the part before the break
+  ends inside a path (`breaksInsidePath`: it contains a `/` and no path match ends there, e.g.
+  `…/scratchpad` | `/card.png` or `…/2026-11-28` | `-design.md`), whether the file exists or not,
+  so a temporary file that is already gone still opens the dialog's „Plik już nie istnieje” with
+  the full path (Claude Code empties its session `scratchpad` on resume). When the part before the
+  break is already a whole path, a sentence may simply go on after it (`src/a.ts` + `i` would read
+  as `src/a.tsi`, `card.png.` + `Wypchnąć` as `card.png.Wypchn`): the provider asks
+  `file_link_exists` and uses the joined path only when the file exists, otherwise it keeps the
+  row's own links. Only rows with such a candidate wait for this IPC; the rest answer at once.
 
 - **Reads outside the project on purpose** (`files/preview.rs`, commands `read_preview_file` and
   `open_file_in_system_viewer`): they take the raw path from the terminal (absolute, `~/…`, or

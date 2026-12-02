@@ -108,7 +108,7 @@ describe('FilePreviewDialog', () => {
     renderDialog('/tmp/x.png');
 
     expect(await screen.findByText('Plik już nie istnieje')).toBeTruthy();
-    expect(screen.getByText('Obrazki wklejone do sesji są usuwane po jej zamknięciu.')).toBeTruthy();
+    expect(screen.getByText('Pliki tymczasowe sesji, np. wklejone obrazki, są usuwane po jej zamknięciu.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Otwórz w edytorze' })).toBeNull();
   });
 

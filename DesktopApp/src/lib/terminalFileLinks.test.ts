@@ -46,9 +46,41 @@ describe('scanFileLinks', () => {
       const { links, joined } = scan(rows, y);
       expect(links).toEqual([]);
       expect(joined).toEqual([
-        { path, line: undefined, col: undefined, text: path, start: at(28, 1), end: at(34, 2) },
+        { path, line: undefined, col: undefined, text: path, start: at(28, 1), end: at(34, 2), breaksInsidePath: true },
       ]);
     }
+  });
+
+  it('knows a row that ends inside a directory name was broken inside a path', () => {
+    const head = '/tmp/claude-1000/-home-u-demo/e5155ada/scratchpad';
+    const rows = [row(`${'  Zrzut w '.padEnd(COLS - head.length)}${head}`), row('  /discount-card-column.png. Wypchnac?')];
+
+    const { links, joined } = scan(rows, 1);
+
+    expect(links.map(link => link.path)).toEqual(['/discount-card-column.png']);
+    expect(joined.map(link => [link.path, link.breaksInsidePath])).toEqual([
+      [`${head}/discount-card-column.png`, true],
+    ]);
+  });
+
+  it('does not treat a whole path followed by a sentence as broken', () => {
+    const path = '/tmp/claude-1000/-home-u-demo/e5155ada/scratchpad/card.png';
+    const rows = [row(`${''.padEnd(COLS - path.length - 1)}${path}.`), row('  Wypchnąć zmianę na produkcję?')];
+
+    const { joined } = scan(rows, 0);
+
+    expect(joined.map(link => [link.path, link.breaksInsidePath])).toEqual([[`${path}.Wypchn`, false]]);
+  });
+
+  it('does not treat a word before a path that starts the next row as part of it', () => {
+    const rows = [row(`${'Zrzut jest w pliku'.padStart(COLS)}`), row('/tmp/abeoncode-images/c1d27a43.png')];
+
+    const { links, joined } = scan(rows, 1);
+
+    expect(links.map(link => link.path)).toEqual(['/tmp/abeoncode-images/c1d27a43.png']);
+    expect(joined.map(link => [link.path, link.breaksInsidePath])).toEqual([
+      ['pliku/tmp/abeoncode-images/c1d27a43.png', false],
+    ]);
   });
 
   it('joins the prompt layout, which stops two columns short of the edge', () => {
@@ -71,7 +103,7 @@ describe('scanFileLinks', () => {
     const { links, joined } = scan(rows, 0);
 
     expect(links.map(link => link.path)).toEqual([own]);
-    expect(joined.map(link => link.path)).toEqual(['src/lib/terminalFileLinks.tsi']);
+    expect(joined.map(link => [link.path, link.breaksInsidePath])).toEqual([['src/lib/terminalFileLinks.tsi', false]]);
   });
 
   it('follows a path across more than one break', () => {
@@ -129,6 +161,14 @@ describe('mergeJoinedLinks', () => {
 
   it('replaces overlapping row links with a joined path that exists', () => {
     expect(mergeJoinedLinks(links, joined, [true])).toEqual(joined);
+  });
+
+  it('uses a path broken inside itself even when the file is gone', () => {
+    const head = '/tmp/claude-1000/-home-u-demo/e5155ada/scratchpad';
+    const rows = [row(`${'  Zrzut w '.padEnd(COLS - head.length)}${head}`), row('  /discount-card-column.png. Wypchnac?')];
+    const broken = scan(rows, 1);
+
+    expect(mergeJoinedLinks(broken.links, broken.joined, [])).toEqual(broken.joined);
   });
 });
 
