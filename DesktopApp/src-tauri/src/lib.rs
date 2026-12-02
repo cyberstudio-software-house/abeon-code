@@ -107,6 +107,7 @@ pub fn run() {
             greet,
             commands::projects::list_projects,
             commands::projects::add_project,
+            commands::projects::create_project,
             commands::projects::update_project,
             commands::projects::remove_project,
             commands::projects::reorder_projects,
