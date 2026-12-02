@@ -55,8 +55,10 @@ Okno „Dodaj projekt” dostaje na górze przełącznik `Nowy katalog | Istniej
   - niedozwolona nazwa: pusta, `.`, `..`, zawiera `/`, `\` lub znak NUL;
   - brak uprawnień do zapisu (komunikat systemowy).
 
-**Tryb „Istniejący katalog”**: bez zmian względem dzisiejszego okna (ścieżka, nazwa, wykryte
-skrypty, przycisk „Dodaj”, bez otwierania sesji).
+**Tryb „Istniejący katalog”**: jak dzisiejsze okno (ścieżka, nazwa, wykryte skrypty, przycisk
+„Dodaj”, bez otwierania sesji). Przełączenie na ten tryb przy pustej „Ścieżce” wpisuje w nią
+ścieżkę z trybu „Nowy katalog”, więc po błędzie „katalog już istnieje” wystarczy kliknąć „Dodaj”.
+Dlatego `add_project` i `detect_scripts` też rozwijają `~/`.
 
 ## Backend
 
@@ -81,7 +83,10 @@ Komenda jest `#[tauri::command(async)]`: zwykle to tylko mkdir + SQLite, ale lok
 
 - Domyślny tryb po otwarciu okna to „Nowy katalog” (zgodnie ze szkicem); bez zapamiętywania
   ostatniego trybu.
-- Rozwijanie `~/` w lokalizacji, bo pole można wpisać ręcznie.
+- Rozwijanie `~/` w lokalizacji, bo pole można wpisać ręcznie (`~//x` to też `$HOME/x`).
+- „Anuluj” zostaje aktywne w trakcie tworzenia, bo przy zawieszonym dysku sieciowym zablokowany
+  przycisk uwięziłby użytkownika w oknie. Wynik, który przyjdzie po anulowaniu, jest ignorowany:
+  katalog i projekt mogą powstać, ale sesja się nie otwiera.
 - Usunięcie nieużywanego `src/components/sidebar/AddProjectButton.tsx` (drugi, martwy punkt wejścia
   do tego samego okna).
 

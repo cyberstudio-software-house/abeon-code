@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { tauri } from '../../lib/tauri';
 import { formatTauriError } from '../../lib/errors';
@@ -29,15 +29,28 @@ export function AddProjectDialog({ onClose }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const cancelled = useRef(false);
 
   useEffect(() => {
     if (!path) { setScripts([]); return; }
     tauri.detectScripts(path).then(setScripts).catch(() => setScripts([]));
   }, [path]);
 
+  const trimmedLocation = location.trim();
+  const trimmedName = name.trim();
+  const targetPath = trimmedLocation && trimmedName
+    ? `${trimmedLocation.replace(/\/+$/, '')}/${trimmedName}`
+    : null;
+
   const changeMode = (next: Mode) => {
     setMode(next);
     setError(null);
+    if (next === 'existing' && !path.trim() && targetPath) setPath(targetPath);
+  };
+
+  const cancel = () => {
+    cancelled.current = true;
+    onClose();
   };
 
   const pickLocation = async () => {
@@ -89,20 +102,16 @@ export function AddProjectDialog({ onClose }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const project = await createProject(location.trim(), name.trim());
+      const project = await createProject(trimmedLocation, trimmedName);
+      if (cancelled.current) return;
       onClose();
       openNewSessionTab(project.id);
     } catch (e: unknown) {
+      if (cancelled.current) return;
       setError(formatTauriError(e));
       setBusy(false);
     }
   };
-
-  const trimmedLocation = location.trim();
-  const trimmedName = name.trim();
-  const targetPath = trimmedLocation && trimmedName
-    ? `${trimmedLocation.replace(/\/+$/, '')}/${trimmedName}`
-    : null;
 
   return (
     <div className="dialog-backdrop">
@@ -158,7 +167,7 @@ export function AddProjectDialog({ onClose }: Props) {
 
         {error && <div className="text-danger text-[13px] mb-3">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="btn-secondary">Anuluj</button>
+          <button onClick={cancel} className="btn-secondary">Anuluj</button>
           {mode === 'new' ? (
             <button onClick={submitNew}
               className="btn-primary"

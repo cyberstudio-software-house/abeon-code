@@ -83,6 +83,55 @@ describe('AddProjectDialog', () => {
     expect(h.create).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the user retry after creating fails', async () => {
+    h.create
+      .mockRejectedValueOnce({ code: 'io', message: 'io: brak uprawnień' })
+      .mockResolvedValueOnce({ id: 5 });
+    render(<AddProjectDialog onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Nazwa'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByText('Utwórz i otwórz sesję'));
+    expect(await screen.findByText('io: brak uprawnień')).toBeInTheDocument();
+    expect(screen.getByText('Utwórz i otwórz sesję')).toBeEnabled();
+    fireEvent.click(screen.getByText('Utwórz i otwórz sesję'));
+    await waitFor(() => expect(h.openSession).toHaveBeenCalledWith(5));
+    expect(h.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not open a session when creating finishes after cancelling', async () => {
+    let finish: (p: { id: number }) => void = () => {};
+    h.create.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const onClose = vi.fn();
+    render(<AddProjectDialog onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText('Nazwa'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByText('Utwórz i otwórz sesję'));
+    fireEvent.click(screen.getByText('Anuluj'));
+    expect(onClose).toHaveBeenCalledOnce();
+    finish({ id: 5 });
+    await new Promise(r => setTimeout(r, 0));
+    expect(h.openSession).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('prefills the existing-directory path with the new-directory target', async () => {
+    h.add.mockResolvedValue({ id: 9 });
+    render(<AddProjectDialog onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Nazwa'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Istniejący katalog' }));
+    expect(screen.getByLabelText('Ścieżka')).toHaveValue('/home/u/projects/x');
+    fireEvent.click(screen.getByText('Dodaj'));
+    await waitFor(() => expect(h.add).toHaveBeenCalledWith('x', '/home/u/projects/x'));
+  });
+
+  it('keeps a path the user already entered when switching modes', () => {
+    render(<AddProjectDialog onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Istniejący katalog' }));
+    fireEvent.change(screen.getByLabelText('Ścieżka'), { target: { value: '/p/inny' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Nowy katalog' }));
+    fireEvent.change(screen.getByLabelText('Nazwa'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Istniejący katalog' }));
+    expect(screen.getByLabelText('Ścieżka')).toHaveValue('/p/inny');
+  });
+
   it('picks the location with the folder dialog', async () => {
     h.open.mockResolvedValue('/picked');
     render(<AddProjectDialog onClose={() => {}} />);
