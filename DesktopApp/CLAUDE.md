@@ -30,7 +30,7 @@ Tauri 2 + React 19 + Zustand 5 + Tailwind 4 desktop app for managing AI-CLI codi
   - `terminal/TerminalView.tsx` — xterm wrapper for any PTY (claude, action, shell); `useTerminalAppearance.ts` feeds it the persisted appearance settings.
   - `history/` — session history viewer (markdown blocks).
   - `settings/` — the full-window settings view: `SettingsView` (search, nav column, page), `SettingsNav`, `controls.tsx` (shared `SettingsPage`/`SettingsSection`/`SettingsRow`, `Segmented`, `Switch`, `Stepper`, `SelectField`) and `categories/*` (one page per category, plus `TerminalPreview` and `CustomPaletteEditor`). See "Settings view".
-  - `dialogs/` — modal dialogs (`ConfirmDialog`, `AddProjectDialog`, `AddActionDialog`, `RestoreSessionsDialog`, `UnsavedFilesDialog` + `useUnsavedFilesPrompt`, ClickUp and diff dialogs).
+  - `dialogs/` — modal dialogs (`ConfirmDialog`, `AddProjectDialog` (modes „Nowy katalog”, which creates the directory through `create_project` and opens the first session, and „Istniejący katalog”), `AddActionDialog`, `RestoreSessionsDialog`, `UnsavedFilesDialog` + `useUnsavedFilesPrompt`, ClickUp and diff dialogs).
   - `shared/` — `Icon`, `IconBtn`, `Kbd`.
 
 ### Backend (`src-tauri/src/`)
