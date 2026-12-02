@@ -2,13 +2,24 @@ import type { Project, SessionMeta } from '../types';
 import { normalizeSearch } from './settingsCategories';
 
 export const SMART_ACTIONS_LIMIT = 50;
+export const SMART_ACTIONS_NEW_SESSION_LIMIT = 5;
 
 export type SmartActionItem =
   | { kind: 'newSession'; key: string; project: Project }
   | { kind: 'session'; key: string; project: Project; session: SessionMeta };
 
-function matchesAll(haystack: string, words: string[]): boolean {
-  return words.every(word => haystack.includes(word));
+type ProjectText = { name: string; path: string };
+
+function projectTextOf(project: Project): ProjectText {
+  const directory = project.path.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  return {
+    name: normalizeSearch(`${project.name} ${directory}`),
+    path: normalizeSearch(project.path),
+  };
+}
+
+function wordMatchesProject(text: ProjectText, word: string): boolean {
+  return word.includes('/') ? text.path.includes(word) : text.name.includes(word);
 }
 
 export function buildSmartActions(
@@ -17,17 +28,19 @@ export function buildSmartActions(
   query: string,
 ): SmartActionItem[] {
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
-  const projectText = new Map<number, string>();
+  const projectText = new Map<number, ProjectText>();
   const projectById = new Map<number, Project>();
   for (const project of projects) {
     projectById.set(project.id, project);
-    projectText.set(project.id, normalizeSearch(`${project.name} ${project.path}`));
+    projectText.set(project.id, projectTextOf(project));
   }
 
   const items: SmartActionItem[] = [];
   if (words.length > 0) {
     for (const project of projects) {
-      if (matchesAll(projectText.get(project.id)!, words)) {
+      if (items.length >= SMART_ACTIONS_NEW_SESSION_LIMIT) break;
+      const text = projectText.get(project.id)!;
+      if (words.every(word => wordMatchesProject(text, word))) {
         items.push({ kind: 'newSession', key: `new:${project.id}`, project });
       }
     }
@@ -37,7 +50,8 @@ export function buildSmartActions(
     .filter(session => {
       const text = projectText.get(session.projectId);
       if (text === undefined) return false;
-      return matchesAll(`${normalizeSearch(session.title)} ${text}`, words);
+      const title = normalizeSearch(session.title);
+      return words.every(word => title.includes(word) || wordMatchesProject(text, word));
     })
     .sort((a, b) => b.lastModified - a.lastModified);
 
@@ -51,7 +65,7 @@ export function buildSmartActions(
     });
   }
 
-  return items.slice(0, SMART_ACTIONS_LIMIT);
+  return items;
 }
 
 export function clampIndex(index: number, length: number): number {

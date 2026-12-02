@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Project, SessionMeta } from '../types';
-import { buildSmartActions, clampIndex, SMART_ACTIONS_LIMIT } from './smartActions';
+import { buildSmartActions, clampIndex, SMART_ACTIONS_LIMIT, SMART_ACTIONS_NEW_SESSION_LIMIT } from './smartActions';
 
 function project(id: number, name: string, path: string): Project {
   return { id, name, path, claudeDir: '', color: null, sortOrder: id, createdAt: 0 };
@@ -47,6 +47,25 @@ describe('buildSmartActions', () => {
 
   it('matches by project path', () => {
     expect(keys('/p/abeon')).toEqual(['new:2', 'session:c']);
+  });
+
+  it('matches by the project directory name', () => {
+    expect(keys('www')).toEqual(['new:1', 'session:a', 'session:b']);
+  });
+
+  it('does not match parent directories unless the word contains a slash', () => {
+    const shared = [project(1, 'alpha', '/work/shared/alpha'), project(2, 'beta', '/work/shared/beta')];
+    const list = [session('x', 1, 'Fix login', 100)];
+    expect(buildSmartActions(shared, list, 'shared')).toEqual([]);
+    expect(buildSmartActions(shared, list, 'work/shared').map(item => item.key)).toEqual(['new:1', 'new:2', 'session:x']);
+  });
+
+  it('caps new-session rows so sessions stay visible', () => {
+    const many = Array.from({ length: 8 }, (_, i) => project(i + 1, `proj ${i}`, `/w/proj-${i}`));
+    const list = [session('x', 8, 'Fix login', 100)];
+    const result = buildSmartActions(many, list, 'proj').map(item => item.key);
+    expect(result.filter(key => key.startsWith('new:'))).toHaveLength(SMART_ACTIONS_NEW_SESSION_LIMIT);
+    expect(result).toContain('session:x');
   });
 
   it('shows only recent sessions for an empty query', () => {

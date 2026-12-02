@@ -110,7 +110,7 @@ fn metas_for_files(project_id: i64, paths: &[PathBuf]) -> Vec<SessionMeta> {
             .collect();
         handles
             .into_iter()
-            .flat_map(|handle| handle.join().unwrap_or_default())
+            .flat_map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
             .collect()
     })
 }
@@ -350,6 +350,18 @@ mod tests {
         let ids: Vec<String> = list_sessions(1, td.path(), count, 0).unwrap().into_iter().map(|m| m.id).collect();
         let expected: Vec<String> = (0..count).rev().map(|i| format!("sess-{i:03}")).collect();
         assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn list_propagates_a_reader_panic_above_the_parallel_threshold() {
+        let td = TempDir::new().unwrap();
+        for i in 0..PARALLEL_META_THRESHOLD * 2 {
+            setup(td.path(), &format!("sess-{i:03}"), "{\"type\":\"queue-operation\"}\n");
+        }
+        setup(td.path(), "aąąąąąąą", "{\"type\":\"queue-operation\"}\n");
+        let dir = td.path().to_path_buf();
+        let outcome = std::panic::catch_unwind(move || list_sessions(1, &dir, 1000, 0));
+        assert!(outcome.is_err());
     }
 
     #[test]

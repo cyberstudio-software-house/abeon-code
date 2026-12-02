@@ -185,3 +185,17 @@ należy do budującego.
 - Cargo: `list_all_sessions` łączy projekty i pomija projekt z błędem.
 - `DesktopApp/CLAUDE.md`: sekcja skrótów globalnych i mapa folderów.
 - `lib/settingsCategories.ts`: słowa kluczowe kategorii skrótów obejmują nową etykietę i opis.
+
+## Zmiany po recenzji kodu (2026-12-02)
+
+- **Dopasowanie projektu:** słowo jest porównywane z nazwą projektu i nazwą jego katalogu (ostatni
+  człon ścieżki). Pełna ścieżka jest brana pod uwagę tylko dla słowa zawierającego `/`. Powód:
+  projekty leżą we wspólnych katalogach, więc „cyberstudio” albo pojedyncza litera pasowały do
+  każdego projektu i lista wypełniała się wierszami „Nowa sesja”.
+- **Najwyżej 5 wierszy „Nowa sesja”**, żeby sesje zawsze mieściły się na liście.
+- **Okno nie otwiera się nad innym dialogiem modalnym.** Wcześniejsze założenie było błędne: dialogi
+  mają ten sam `z-index` i przechwytują Esc, więc okno otwierało się pod nimi, a Esc zamykał dialog.
+- **Fokus wraca** do elementu sprzed otwarcia po zamknięciu okna bez wyboru pozycji.
+- **Odczyt równoległy:** `list_all_sessions` czyta projekty równolegle, a `reader::list_sessions`
+  czyta pliki sesji równolegle powyżej 16 plików (także w sidebarze i odpytywaniu aktywności). Panika
+  wątku jest przekazywana dalej, tak jak przed zmianą. Pomiar: 413 sesji, ok. 400 ms → ok. 85 ms.

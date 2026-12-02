@@ -36,6 +36,19 @@ export function SmartActions() {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef(false);
+  const focusBeforeOpen = useRef<HTMLElement | null>(null);
+
+  const dismiss = () => {
+    setOpen(false);
+    const previous = focusBeforeOpen.current;
+    focusBeforeOpen.current = null;
+    if (previous?.isConnected) previous.focus();
+  };
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -43,7 +56,14 @@ export function SmartActions() {
       if (!matchesShortcut(e, 'openSmartActions', useStore.getState().shortcutOverrides)) return;
       e.preventDefault();
       e.stopPropagation();
-      setOpen(o => !o);
+      if (openRef.current) {
+        dismiss();
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const active = document.activeElement;
+      focusBeforeOpen.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      setOpen(true);
     };
     document.addEventListener('keydown', onKeyDown, { capture: true });
     return () => document.removeEventListener('keydown', onKeyDown, { capture: true });
@@ -82,7 +102,6 @@ export function SmartActions() {
   const list = buildSmartActions(projects, sessions ?? [], query);
   const selectedIndex = clampIndex(index, list.length);
   const selected: SmartActionItem | undefined = list[selectedIndex];
-  const close = () => setOpen(false);
 
   const activate = (item: SmartActionItem, alternate: boolean) => {
     if (item.kind === 'session') {
@@ -92,7 +111,8 @@ export function SmartActions() {
     } else {
       openNewSessionTab(item.project.id);
     }
-    close();
+    focusBeforeOpen.current = null;
+    setOpen(false);
   };
 
   const statusMessage =
@@ -105,7 +125,7 @@ export function SmartActions() {
     <div
       data-testid="smart-actions-backdrop"
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[15vh]"
-      onMouseDown={close}
+      onMouseDown={dismiss}
     >
       <div
         role="dialog"
@@ -131,7 +151,7 @@ export function SmartActions() {
                 if (selected) activate(selected, e.ctrlKey || e.metaKey);
               } else if (e.key === 'Escape') {
                 e.preventDefault(); e.stopPropagation();
-                close();
+                dismiss();
               }
             }}
             aria-label="Szukaj sesji lub projektu"

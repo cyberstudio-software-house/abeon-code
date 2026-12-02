@@ -618,35 +618,41 @@ pub fn list_active_sessions(state: State<AppState>) -> AppResult<Vec<ActiveSessi
     active_sessions_snapshot(&c)
 }
 
-pub fn all_sessions_snapshot(
-    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
-) -> AppResult<Vec<SessionMeta>> {
-    let projects = projects_repo::list(c)?;
+fn collect_project_sessions<F>(projects: &[Project], read: F) -> Vec<(i64, Vec<SessionMeta>)>
+where
+    F: Fn(&Project) -> AppResult<Vec<SessionMeta>> + Sync,
+{
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
         .min(ALL_SESSIONS_MAX_WORKERS);
     let chunk_size = projects.len().div_ceil(workers).max(1);
-    let per_project: Vec<(i64, Vec<SessionMeta>)> = std::thread::scope(|scope| {
+    let read = &read;
+    std::thread::scope(|scope| {
         let handles: Vec<_> = projects
             .chunks(chunk_size)
             .map(|chunk| {
                 scope.spawn(move || {
                     chunk
                         .iter()
-                        .filter_map(|proj| {
-                            read_project_sessions(proj, ALL_SESSIONS_SCAN_WINDOW)
-                                .ok()
-                                .map(|sessions| (proj.id, sessions))
-                        })
+                        .filter_map(|proj| read(proj).ok().map(|sessions| (proj.id, sessions)))
                         .collect::<Vec<_>>()
                 })
             })
             .collect();
         handles
             .into_iter()
-            .flat_map(|handle| handle.join().unwrap_or_default())
+            .flat_map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
             .collect()
+    })
+}
+
+pub fn all_sessions_snapshot(
+    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
+) -> AppResult<Vec<SessionMeta>> {
+    let projects = projects_repo::list(c)?;
+    let per_project = collect_project_sessions(&projects, |proj| {
+        read_project_sessions(proj, ALL_SESSIONS_SCAN_WINDOW)
     });
     let mut out = Vec::new();
     for (project_id, mut sessions) in per_project {
@@ -763,6 +769,48 @@ mod roster_tests {
         let c = p.get().unwrap();
         let blocks = history_blocks_for_session(&c, "no-such-session");
         assert!(blocks.is_empty());
+    }
+
+    fn snapshot_meta(id: &str, project_id: i64) -> SessionMeta {
+        SessionMeta {
+            id: id.into(), project_id, title: format!("title-{id}"), message_count: 1,
+            last_modified: 100, created_at: None, git_branch: None, cwd: None,
+            activity: SessionActivity::Idle, provider: Provider::Claude,
+            running_agents: 0, total_agents: 0,
+        }
+    }
+
+    #[test]
+    fn collect_project_sessions_joins_projects_in_order_and_skips_failures() {
+        let p = pool();
+        let c = p.get().unwrap();
+        for i in 0..20 {
+            projects_repo::insert(&c, &format!("P{i}"), &format!("/tmp/abeon-collect-{i}"), &format!("-tmp-abeon-collect-{i}"), None).unwrap();
+        }
+        let projects = projects_repo::list(&c).unwrap();
+        let failing = projects[7].id;
+        let collected = collect_project_sessions(&projects, |proj| {
+            if proj.id == failing {
+                return Err(AppError::Other("unreadable".into()));
+            }
+            Ok(vec![snapshot_meta(&format!("s{}", proj.id), proj.id)])
+        });
+        let ids: Vec<i64> = collected.iter().map(|(id, _)| *id).collect();
+        let expected: Vec<i64> = projects.iter().map(|p| p.id).filter(|id| *id != failing).collect();
+        assert_eq!(ids, expected);
+        assert!(collected.iter().all(|(id, sessions)| sessions.len() == 1 && sessions[0].project_id == *id));
+    }
+
+    #[test]
+    fn apply_custom_titles_overrides_only_renamed_sessions() {
+        let p = pool();
+        let c = p.get().unwrap();
+        let project_id = projects_repo::insert(&c, "Titled", "/tmp/abeon-titles", "-tmp-abeon-titles", None).unwrap().id;
+        session_titles_repo::set(&c, project_id, "a", "Renamed");
+        let mut sessions = vec![snapshot_meta("a", project_id), snapshot_meta("b", project_id)];
+        apply_custom_titles(&c, project_id, &mut sessions);
+        assert_eq!(sessions[0].title, "Renamed");
+        assert_eq!(sessions[1].title, "title-b");
     }
 
     #[test]

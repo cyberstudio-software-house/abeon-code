@@ -84,6 +84,28 @@ describe('SmartActions', () => {
     expect(listAllSessions).not.toHaveBeenCalled();
   });
 
+  it('stays closed while a modal dialog is open', () => {
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    render(<SmartActions />);
+    pressShortcut();
+    modal.remove();
+    expect(screen.queryByPlaceholderText(PLACEHOLDER)).toBeNull();
+    expect(listAllSessions).not.toHaveBeenCalled();
+  });
+
+  it('gives the keyboard back to the previously focused element when dismissed', async () => {
+    const before = document.createElement('button');
+    document.body.appendChild(before);
+    before.focus();
+    const input = await openLoaded([]);
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(before).toHaveFocus();
+    before.remove();
+  });
+
   it('offers a new session before the sessions have loaded', () => {
     listAllSessions.mockReturnValueOnce(deferred<SessionMeta[]>().promise);
     render(<SmartActions />);
