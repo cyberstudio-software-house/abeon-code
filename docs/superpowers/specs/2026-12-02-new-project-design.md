@@ -75,7 +75,7 @@ Jeśli katalog powstał, a rejestracja się nie powiodła (błąd SQLite), katal
 katalog jest nieszkodliwy, a jego usunięcie mogłoby skasować coś, co ktoś w międzyczasie tam
 zapisał.
 
-Komenda jest tania (mkdir + SQLite), więc zostaje synchroniczna jak `add_project`.
+Komenda jest `#[tauri::command(async)]`: zwykle to tylko mkdir + SQLite, ale lokalizacja może leżeć na zawieszonym dysku sieciowym, a zablokowany główny wątek GTK kończy się na COSMIC zamknięciem aplikacji.
 
 ## Decyzje wykonawcy
 

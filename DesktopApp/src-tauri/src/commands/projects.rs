@@ -136,7 +136,7 @@ pub fn create_new(
     find_or_create(conn, &target.to_string_lossy())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_project(state: State<AppState>, parent: String, name: String) -> AppResult<Project> {
     let c = state.db.get()?;
     create_new(&c, &parent, &name, dirs::home_dir().as_deref())
