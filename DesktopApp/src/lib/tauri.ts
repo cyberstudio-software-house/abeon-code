@@ -80,6 +80,7 @@ export const tauri = {
     listen<OpenRequest>('cli://open-path', e => cb(e.payload)),
   listSessions: (projectId: number, limit = 20, offset = 0) =>
     invoke<SessionMeta[]>('list_sessions', { projectId, limit, offset }),
+  listAllSessions: () => invoke<SessionMeta[]>('list_all_sessions'),
   readSessionHistory: (projectId: number, sessionId: string, provider: Provider = 'claude', limit?: number, beforeUuid?: string) =>
     invoke<SessionHistory>('read_session_history', { projectId, sessionId, provider, limit, beforeUuid }),
   listSubagents: (projectId: number, sessionId: string) =>

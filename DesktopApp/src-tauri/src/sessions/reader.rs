@@ -8,6 +8,8 @@ use super::parser::parse_line;
 
 const DEFAULT_PAGE: usize = 200;
 const META_SCAN_LIMIT: usize = 100;
+const PARALLEL_META_THRESHOLD: usize = 16;
+const PARALLEL_META_MAX_WORKERS: usize = 8;
 
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -85,13 +87,32 @@ pub fn list_sessions(
         )
     });
 
-    let mut out = Vec::new();
-    for entry in entries.into_iter().skip(offset).take(limit) {
-        if let Ok(meta) = meta_for_file_fast(project_id, &entry.path()) {
-            out.push(meta);
-        }
+    let paths: Vec<PathBuf> = entries.into_iter().skip(offset).take(limit).map(|e| e.path()).collect();
+    Ok(metas_for_files(project_id, &paths))
+}
+
+fn metas_for_files(project_id: i64, paths: &[PathBuf]) -> Vec<SessionMeta> {
+    let read_chunk = |chunk: &[PathBuf]| -> Vec<SessionMeta> {
+        chunk.iter().filter_map(|path| meta_for_file_fast(project_id, path).ok()).collect()
+    };
+    if paths.len() < PARALLEL_META_THRESHOLD {
+        return read_chunk(paths);
     }
-    Ok(out)
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(PARALLEL_META_MAX_WORKERS);
+    let chunk_size = paths.len().div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = paths
+            .chunks(chunk_size)
+            .map(|chunk| scope.spawn(move || read_chunk(chunk)))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 pub(crate) fn meta_for_file_fast(project_id: i64, path: &Path) -> AppResult<SessionMeta> {
@@ -316,6 +337,19 @@ mod tests {
         let list = list_sessions(1, td.path(), 10, 0).unwrap();
         let s = list.iter().find(|m| m.id == "sess-active").unwrap();
         assert_eq!(s.activity, SessionActivity::Running);
+    }
+
+    #[test]
+    fn list_keeps_mtime_order_above_the_parallel_threshold() {
+        let td = TempDir::new().unwrap();
+        let count = PARALLEL_META_THRESHOLD * 3;
+        for i in 0..count {
+            let p = setup(td.path(), &format!("sess-{i:03}"), "{\"type\":\"queue-operation\"}\n");
+            filetime::set_file_mtime(&p, filetime::FileTime::from_unix_time(1_700_000_000 + i as i64, 0)).unwrap();
+        }
+        let ids: Vec<String> = list_sessions(1, td.path(), count, 0).unwrap().into_iter().map(|m| m.id).collect();
+        let expected: Vec<String> = (0..count).rev().map(|i| format!("sess-{i:03}")).collect();
+        assert_eq!(ids, expected);
     }
 
     #[test]

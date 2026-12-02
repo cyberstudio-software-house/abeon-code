@@ -147,6 +147,7 @@ pub fn run() {
             commands::cli::install_claude_skill,
             commands::sessions::list_sessions,
             commands::sessions::list_active_sessions,
+            commands::sessions::list_all_sessions,
             commands::sessions::read_session_history,
             commands::sessions::list_subagents,
             commands::sessions::read_subagent_history,

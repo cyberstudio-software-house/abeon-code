@@ -12,6 +12,8 @@ use crate::domain::roster::RosterEntry;
 
 const ROSTER_SESSIONS_PER_PROJECT: usize = 30;
 const ACTIVE_SCAN_WINDOW: usize = 30;
+const ALL_SESSIONS_SCAN_WINDOW: usize = 200;
+const ALL_SESSIONS_MAX_WORKERS: usize = 8;
 
 fn claude_root() -> AppResult<PathBuf> {
     let home = dirs::home_dir().ok_or_else(|| AppError::Other("no home".into()))?;
@@ -59,11 +61,7 @@ fn validate_opencode_session_directory(
     }
 }
 
-fn list_project_sessions(
-    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
-    proj: &Project,
-    window: usize,
-) -> AppResult<Vec<SessionMeta>> {
+fn read_project_sessions(proj: &Project, window: usize) -> AppResult<Vec<SessionMeta>> {
     let dir = session_dir(proj)?;
     let project_id = proj.id;
     let claude = catch(move || reader::list_sessions(project_id, &dir, window, 0))?;
@@ -83,13 +81,29 @@ fn list_project_sessions(
         }
         None => Vec::new(),
     };
-    let mut sessions = merge_session_lists(claude, codex_list, opencode_list, window, 0);
+    Ok(merge_session_lists(claude, codex_list, opencode_list, window, 0))
+}
+
+fn apply_custom_titles(
+    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
+    project_id: i64,
+    sessions: &mut [SessionMeta],
+) {
     let titles = session_titles_repo::get_all(c, project_id);
-    for s in &mut sessions {
+    for s in sessions {
         if let Some(t) = titles.get(&s.id) {
             s.title = t.clone();
         }
     }
+}
+
+fn list_project_sessions(
+    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
+    proj: &Project,
+    window: usize,
+) -> AppResult<Vec<SessionMeta>> {
+    let mut sessions = read_project_sessions(proj, window)?;
+    apply_custom_titles(c, proj.id, &mut sessions);
     Ok(sessions)
 }
 
@@ -604,6 +618,50 @@ pub fn list_active_sessions(state: State<AppState>) -> AppResult<Vec<ActiveSessi
     active_sessions_snapshot(&c)
 }
 
+pub fn all_sessions_snapshot(
+    c: &r2d2::PooledConnection<r2d2_sqlite::SqliteConnectionManager>,
+) -> AppResult<Vec<SessionMeta>> {
+    let projects = projects_repo::list(c)?;
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(ALL_SESSIONS_MAX_WORKERS);
+    let chunk_size = projects.len().div_ceil(workers).max(1);
+    let per_project: Vec<(i64, Vec<SessionMeta>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = projects
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .filter_map(|proj| {
+                            read_project_sessions(proj, ALL_SESSIONS_SCAN_WINDOW)
+                                .ok()
+                                .map(|sessions| (proj.id, sessions))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    });
+    let mut out = Vec::new();
+    for (project_id, mut sessions) in per_project {
+        apply_custom_titles(c, project_id, &mut sessions);
+        out.extend(sessions);
+    }
+    Ok(out)
+}
+
+#[tauri::command(async)]
+pub fn list_all_sessions(state: State<AppState>) -> AppResult<Vec<SessionMeta>> {
+    let c = state.db.get()?;
+    all_sessions_snapshot(&c)
+}
+
 /// Read the most-recent history blocks (chronological, capped by the reader at 500)
 /// for a session, locating its project by scanning known projects for the matching
 /// session file. Used by the remote bridge to answer RequestHistory. Returns empty
@@ -705,6 +763,22 @@ mod roster_tests {
         let c = p.get().unwrap();
         let blocks = history_blocks_for_session(&c, "no-such-session");
         assert!(blocks.is_empty());
+    }
+
+    #[test]
+    fn all_sessions_snapshot_empty_db_is_empty() {
+        let p = pool();
+        let c = p.get().unwrap();
+        assert!(all_sessions_snapshot(&c).unwrap().is_empty());
+    }
+
+    #[test]
+    fn all_sessions_snapshot_skips_projects_without_sessions() {
+        let p = pool();
+        let c = p.get().unwrap();
+        projects_repo::insert(&c, "Alpha", "/tmp/abeon-all-snapshot-alpha", "-tmp-abeon-all-snapshot-alpha", None).unwrap();
+        projects_repo::insert(&c, "Beta", "/tmp/abeon-all-snapshot-beta", "-tmp-abeon-all-snapshot-beta", None).unwrap();
+        assert!(all_sessions_snapshot(&c).unwrap().is_empty());
     }
 
     #[test]
