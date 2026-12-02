@@ -30,6 +30,8 @@ export const tauri = {
   listProjects: () => invoke<Project[]>('list_projects'),
   addProject: (name: string, path: string) =>
     invoke<Project>('add_project', { name, path }),
+  createProject: (parent: string, name: string) =>
+    invoke<Project>('create_project', { parent, name }),
   updateProject: (id: number, patch: { name?: string; color?: string }) =>
     invoke<Project>('update_project', { id, ...patch }),
   removeProject: (id: number) => invoke<void>('remove_project', { id }),

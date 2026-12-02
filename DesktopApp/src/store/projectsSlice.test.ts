@@ -55,3 +55,17 @@ describe('projectsSlice activity sort stability', () => {
     expect(useStore.getState().activityOrder).toEqual([2, 1, 3]);
   });
 });
+
+describe('projectsSlice createProject', () => {
+  beforeEach(() => { useStore.setState({ projects: [fakeProject(1, 'alpha')] }); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('creates through the backend, reloads the list and returns the project', async () => {
+    vi.spyOn(tauri, 'createProject').mockResolvedValue(fakeProject(5, 'nowy'));
+    vi.spyOn(tauri, 'listProjects').mockResolvedValue([fakeProject(1, 'alpha'), fakeProject(5, 'nowy')]);
+    const p = await useStore.getState().createProject('/base', 'nowy');
+    expect(tauri.createProject).toHaveBeenCalledWith('/base', 'nowy');
+    expect(p.id).toBe(5);
+    expect(useStore.getState().projects.map(x => x.id)).toEqual([1, 5]);
+  });
+});

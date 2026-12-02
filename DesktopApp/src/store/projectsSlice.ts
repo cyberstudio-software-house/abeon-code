@@ -11,6 +11,7 @@ export type ProjectsSlice = {
   loadProjects: () => Promise<void>;
   loadActivity: () => Promise<void>;
   addProject: (name: string, path: string) => Promise<Project>;
+  createProject: (parent: string, name: string) => Promise<Project>;
   removeProject: (id: number) => Promise<void>;
   updateProject: (id: number, patch: { name?: string; color?: string }) => Promise<void>;
   toggleProjectExpanded: (id: number) => void;
@@ -44,6 +45,11 @@ export const createProjectsSlice: StateCreator<ProjectsSlice> = (set, get) => ({
   addProject: async (name, path) => {
     const p = await tauri.addProject(name, path);
     set({ projects: [...get().projects, p] });
+    return p;
+  },
+  createProject: async (parent, name) => {
+    const p = await tauri.createProject(parent, name);
+    await get().loadProjects();
     return p;
   },
   removeProject: async (id) => {
