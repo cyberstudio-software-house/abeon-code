@@ -15,7 +15,7 @@ vi.mock('../center/CenterPanel', () => ({
 vi.mock('../supervisor/SupervisorPanel', () => ({ SupervisorPanel: () => <div data-testid="supervisor-panel" /> }));
 vi.mock('../right/RightPanel', () => ({ RightPanel: () => <div /> }));
 vi.mock('../center/TabSwitcher', () => ({ TabSwitcher: () => <div /> }));
-vi.mock('../center/ProjectLauncher', () => ({ ProjectLauncher: () => <div /> }));
+vi.mock('../center/SmartActions', () => ({ SmartActions: () => <div /> }));
 vi.mock('../../lib/updater', () => ({ checkForUpdate: async () => null }));
 
 import { useStore } from '../../store';

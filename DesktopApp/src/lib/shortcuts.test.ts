@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DRAWER_FOCUS_BINDINGS, FIXED_SHORTCUTS, SHORTCUTS, drawerFocusDirection, formatBinding } from './shortcuts';
+import { DRAWER_FOCUS_BINDINGS, FIXED_SHORTCUTS, SHORTCUTS, drawerFocusDirection, formatBinding, matchesShortcut } from './shortcuts';
 
 describe('mouse navigation shortcut', () => {
   it('exposes a fixed shortcut row for mouse back/forward', () => {
@@ -31,5 +31,18 @@ describe('terminal drawer shortcuts', () => {
     expect(drawerFocusDirection(ev('ArrowDown'))).toBe('down');
     expect(drawerFocusDirection(new KeyboardEvent('keydown', { key: 'ArrowLeft', ctrlKey: true }))).toBeNull();
     expect(DRAWER_FOCUS_BINDINGS).toHaveLength(4);
+  });
+});
+
+describe('smart actions shortcut', () => {
+  const ctrlP = () => new KeyboardEvent('keydown', { key: 'p', ctrlKey: true });
+
+  it('replaces the project launcher shortcut', () => {
+    expect(SHORTCUTS.find(s => s.id === 'openSmartActions')?.defaultBinding).toBe('mod+p');
+    expect(SHORTCUTS.some(s => (s.id as string) === 'openProjectLauncher')).toBe(false);
+  });
+
+  it('matches while a stale override of the removed launcher shortcut is stored', () => {
+    expect(matchesShortcut(ctrlP(), 'openSmartActions', { openProjectLauncher: 'mod+shift+n' })).toBe(true);
   });
 });

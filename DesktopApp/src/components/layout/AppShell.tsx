@@ -6,7 +6,7 @@ import { Sidebar } from '../sidebar/Sidebar';
 import { CenterPanel } from '../center/CenterPanel';
 import { RightPanel } from '../right/RightPanel';
 import { TabSwitcher } from '../center/TabSwitcher';
-import { ProjectLauncher } from '../center/ProjectLauncher';
+import { SmartActions } from '../center/SmartActions';
 import { freezeTabPersistence, useStore } from '../../store';
 import { dirtyFileTabIds, isFileDirty } from '../../store/filesSlice';
 import { matchesShortcut } from '../../lib/shortcuts';
@@ -328,7 +328,7 @@ export function AppShell() {
         </div>
       )}
       <TabSwitcher />
-      <ProjectLauncher />
+      <SmartActions />
       {restorableSessions.length > 0 && (
         <RestoreSessionsDialog
           sessions={restorableSessions}
