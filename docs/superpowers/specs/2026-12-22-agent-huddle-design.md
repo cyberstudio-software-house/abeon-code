@@ -217,7 +217,9 @@ tested with an equivalent GTK 3 + WebKitGTK 4.1 window.
 | Set position, restore it after a restart | exact |
 | Dragging | works |
 | Memory | about 150 MB PSS for all its processes |
-| Staying above Wayland windows, second monitor | open, needs a person |
+| Staying above a maximized Wayland window, dragging by hand, opening a session from the list | works, reported by the user on 2026-12-28 |
+| A session started from the app window | hooks run and questions were answered; no command in that session waited for approval, so the permission card is still to be confirmed |
+| Second monitor, macOS | open |
 
 Details to keep:
 
