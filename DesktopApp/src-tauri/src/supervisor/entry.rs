@@ -9,6 +9,7 @@ use crate::supervisor::mcp;
 
 const HOOK_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MENU_HOOK_READ_TIMEOUT: Duration = Duration::from_secs(590);
+const PERMISSION_EVENT: &str = "PermissionRequest";
 const MENU_TOOL_NAME: &str = "AskUserQuestion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub fn detect(args: &[String]) -> Option<Subcommand> {
     {
         ["hook", "session"] => Some(Subcommand::Hook(HookChannel::Session)),
         ["hook", "supervisor"] => Some(Subcommand::Hook(HookChannel::Supervisor)),
+        ["hook", "huddle"] => Some(Subcommand::Hook(HookChannel::Huddle)),
+        ["hook", "huddle-supervised"] => Some(Subcommand::Hook(HookChannel::HuddleSupervised)),
         ["mcp"] => Some(Subcommand::Mcp),
         _ => None,
     }
@@ -46,7 +49,8 @@ pub fn try_run_subcommand(args: &[String]) -> Option<i32> {
 }
 
 fn hook_read_timeout(input: &Value) -> Duration {
-    if input.get("tool_name").and_then(Value::as_str) == Some(MENU_TOOL_NAME) {
+    let field = |name: &str| input.get(name).and_then(Value::as_str);
+    if field("tool_name") == Some(MENU_TOOL_NAME) || field("hook_event_name") == Some(PERMISSION_EVENT) {
         MENU_HOOK_READ_TIMEOUT
     } else {
         HOOK_READ_TIMEOUT
@@ -55,7 +59,7 @@ fn hook_read_timeout(input: &Value) -> Duration {
 
 fn hook_request(channel: HookChannel, input: Value, terminal: Option<String>) -> IpcRequest {
     let pty_id = terminal
-        .filter(|_| channel == HookChannel::Session)
+        .filter(|_| channel != HookChannel::Supervisor)
         .map(|id| id.trim().to_string())
         .filter(|id| !id.is_empty());
     IpcRequest::Hook {
@@ -103,6 +107,14 @@ mod tests {
             detect(&args(&["x", "hook", "supervisor"])),
             Some(Subcommand::Hook(HookChannel::Supervisor))
         );
+        assert_eq!(
+            detect(&args(&["x", "hook", "huddle"])),
+            Some(Subcommand::Hook(HookChannel::Huddle))
+        );
+        assert_eq!(
+            detect(&args(&["x", "hook", "huddle-supervised"])),
+            Some(Subcommand::Hook(HookChannel::HuddleSupervised))
+        );
         assert_eq!(detect(&args(&["x", "mcp"])), Some(Subcommand::Mcp));
         assert_eq!(detect(&args(&["x", "/some/path"])), None);
         assert_eq!(detect(&args(&["x"])), None);
@@ -129,6 +141,7 @@ mod tests {
             pty_of(HookChannel::Session, Some("pty-1")),
             Some("pty-1".to_string())
         );
+        assert_eq!(pty_of(HookChannel::Huddle, Some("pty-1")), Some("pty-1".to_string()));
         assert_eq!(pty_of(HookChannel::Session, None), None);
         assert_eq!(pty_of(HookChannel::Session, Some("  ")), None);
         assert_eq!(pty_of(HookChannel::Supervisor, Some("pty-1")), None);
@@ -138,6 +151,10 @@ mod tests {
     fn menu_hooks_wait_long_others_short() {
         assert_eq!(
             hook_read_timeout(&json!({ "tool_name": "AskUserQuestion" })),
+            Duration::from_secs(590)
+        );
+        assert_eq!(
+            hook_read_timeout(&json!({ "tool_name": "Bash", "hook_event_name": "PermissionRequest" })),
             Duration::from_secs(590)
         );
         assert_eq!(

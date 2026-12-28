@@ -64,6 +64,8 @@ impl AppPtyActuator {
 
 impl PtyActuator for AppPtyActuator {
     fn write(&self, pty_id: &str, bytes: &[u8]) -> AppResult<()> {
+        #[cfg(unix)]
+        crate::huddle::on_pty_input(&self.app, pty_id, bytes);
         self.app.state::<AppState>().pty.write(pty_id, bytes)
     }
     fn kill(&self, pty_id: &str) -> AppResult<()> {

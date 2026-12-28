@@ -87,6 +87,7 @@ type Persisted = {
   terminalCursorStyle?: TerminalCursorStyle;
   terminalCursorBlink?: boolean;
   notificationsEnabled?: boolean;
+  huddleEnabled?: boolean;
   notificationTrigger?: 'turnEnd' | 'questionsOnly' | 'both';
   showActiveSessions?: boolean;
   enabledProviders?: Provider[];
@@ -125,6 +126,7 @@ const PERSISTED_KEYS = [
   'terminalCursorStyle',
   'terminalCursorBlink',
   'notificationsEnabled',
+  'huddleEnabled',
   'notificationTrigger',
   'showActiveSessions',
   'enabledProviders',
@@ -177,6 +179,7 @@ function pickPersistedFields(state: AppState): Persisted {
     terminalCursorStyle: state.terminalCursorStyle,
     terminalCursorBlink: state.terminalCursorBlink,
     notificationsEnabled: state.notificationsEnabled,
+    huddleEnabled: state.huddleEnabled,
     notificationTrigger: state.notificationTrigger,
     showActiveSessions: state.showActiveSessions,
     enabledProviders: state.enabledProviders,
@@ -211,6 +214,7 @@ function serializeValue(key: PersistedKey, value: unknown): string {
     case 'remoteBridgeEnabled':
     case 'allowRemoteSpawn':
     case 'notificationsEnabled':
+    case 'huddleEnabled':
     case 'showActiveSessions':
     case 'supervisorDiscordEnabled':
     case 'supervisorDiscordMuteWhenPresent':
@@ -272,6 +276,7 @@ function deserializeValue(key: PersistedKey, raw: string): unknown {
     case 'remoteBridgeEnabled':
     case 'allowRemoteSpawn':
     case 'notificationsEnabled':
+    case 'huddleEnabled':
     case 'showActiveSessions':
     case 'supervisorDiscordEnabled':
     case 'supervisorDiscordMuteWhenPresent':
@@ -341,6 +346,7 @@ function applyPersistedToState(p: Persisted) {
   if (isTerminalCursorStyle(p.terminalCursorStyle)) patch.terminalCursorStyle = p.terminalCursorStyle;
   if (typeof p.terminalCursorBlink === 'boolean') patch.terminalCursorBlink = p.terminalCursorBlink;
   if (p.notificationsEnabled !== undefined) patch.notificationsEnabled = p.notificationsEnabled;
+  if (typeof p.huddleEnabled === 'boolean') patch.huddleEnabled = p.huddleEnabled;
   if (p.showActiveSessions !== undefined) patch.showActiveSessions = p.showActiveSessions;
   if (p.notificationTrigger === 'turnEnd' || p.notificationTrigger === 'questionsOnly' || p.notificationTrigger === 'both') {
     patch.notificationTrigger = p.notificationTrigger;

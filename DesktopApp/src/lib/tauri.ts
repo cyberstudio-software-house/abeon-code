@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, emit, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { Project, SessionMeta, ActiveSession, SessionActivity, SessionHistory, HistoryBlock, SubagentInfo, Action, ActionInput, ActionPatch, DetectedScript, GitStatus, GitUser, GitBranch, GitCommit, GitCommitDetail, ShellInfo, EditorInfo, DiffResult, UsageSummary, ProviderLimits, ClaudeOptions, Provider, ProviderInfo, Note, OpenRequest, SupervisorSnapshot, DiscordSetupStatus, DecisionEntry, SessionRebound, FileEntry, FileSearchResponse, FileReadResponse, FilePreviewResponse, FilesDirChangedEvent, DeployFlow, RepoFlow, DeployChangedEvent, TrackingView, ToolStatus, DeploySettings, ProposalView, ProposalOutcome } from '../types';
+import type { HuddleOpenSession } from '../types/HuddleOpenSession';
+import type { HuddleStatus } from '../types/HuddleStatus';
 import type { NotesChangedEvent } from '../types/NotesChangedEvent';
 import type { ClickUpConnectionStatus } from '../types/ClickUpConnectionStatus';
 import type { ClickUpWorkspace } from '../types/ClickUpWorkspace';
@@ -197,6 +199,13 @@ export const tauri = {
     listen<string>('notification-activate', e => cb(e.payload)),
   installAttentionHook: () => invoke<void>('install_attention_hook'),
   uninstallAttentionHook: () => invoke<void>('uninstall_attention_hook'),
+  raiseWindow: () => invoke<void>('raise_window'),
+  onHuddleOpenSession: (cb: (target: HuddleOpenSession) => void): Promise<UnlistenFn> =>
+    listen<HuddleOpenSession>('huddle:open-session', e => cb(e.payload)),
+  emitHuddleSessionShown: (sessionId: string) => emit('huddle:session-shown', { sessionId }),
+  onHuddleSessionShown: (cb: (sessionId: string) => void): Promise<UnlistenFn> =>
+    listen<{ sessionId: string }>('huddle:session-shown', e => cb(e.payload.sessionId)),
+  huddleStatus: () => invoke<HuddleStatus>('huddle_status'),
   attentionHookStatus: () => invoke<boolean>('attention_hook_status'),
   detectProviders: () => invoke<ProviderInfo[]>('detect_providers'),
   detectCodexModels: () => invoke<string[]>('detect_codex_models'),

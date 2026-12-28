@@ -82,7 +82,7 @@ pub fn hook_command(exe: &Path, channel: &str) -> String {
     )
 }
 
-fn hook_group(matcher: Option<&str>, command: &str, timeout: u64) -> Value {
+pub(crate) fn hook_group(matcher: Option<&str>, command: &str, timeout: u64) -> Value {
     let mut group = json!({
         "hooks": [{ "type": "command", "command": command, "timeout": timeout }]
     });
@@ -92,7 +92,7 @@ fn hook_group(matcher: Option<&str>, command: &str, timeout: u64) -> Value {
     group
 }
 
-fn session_hooks(exe: &Path) -> Value {
+pub(crate) fn session_hooks(exe: &Path) -> Value {
     let command = hook_command(exe, SESSION_CHANNEL);
     json!({
         "hooks": {
@@ -186,7 +186,7 @@ fn write_atomic(path: &Path, body: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
-fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
+pub(crate) fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
     let body = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
     write_atomic(path, &body)
 }

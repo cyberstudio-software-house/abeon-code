@@ -60,6 +60,7 @@ export type SettingsSlice = {
   terminalCursorStyle: TerminalCursorStyle;
   terminalCursorBlink: boolean;
   notificationsEnabled: boolean;
+  huddleEnabled: boolean;
   notificationTrigger: NotificationTrigger;
   showActiveSessions: boolean;
   enabledProviders: Provider[];
@@ -111,6 +112,7 @@ export type SettingsSlice = {
   setTerminalCursorBlink: (blink: boolean) => void;
   resetTerminalAppearance: () => void;
   setNotificationsEnabled: (v: boolean) => void;
+  setHuddleEnabled: (v: boolean) => void;
   setNotificationTrigger: (t: NotificationTrigger) => void;
   setShowActiveSessions: (v: boolean) => void;
   openSettings: (category?: SettingsCategoryId) => void;
@@ -162,6 +164,7 @@ export const createSettingsSlice: StateCreator<SettingsSlice> = (set, get) => ({
   terminalCursorStyle: TERMINAL_DEFAULTS.cursorStyle,
   terminalCursorBlink: TERMINAL_DEFAULTS.cursorBlink,
   notificationsEnabled: true,
+  huddleEnabled: false,
   notificationTrigger: 'both',
   showActiveSessions: true,
   enabledProviders: ['claude'],
@@ -240,6 +243,7 @@ export const createSettingsSlice: StateCreator<SettingsSlice> = (set, get) => ({
     terminalCursorBlink: TERMINAL_DEFAULTS.cursorBlink,
   }),
   setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
+  setHuddleEnabled: (huddleEnabled) => set({ huddleEnabled }),
   setNotificationTrigger: (notificationTrigger) => set({ notificationTrigger }),
   setShowActiveSessions: (showActiveSessions) => set({ showActiveSessions }),
   removeCustomModel: (modelId) => {

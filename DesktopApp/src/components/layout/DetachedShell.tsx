@@ -19,6 +19,7 @@ import { useSupervisorSnapshot } from '../../lib/useSupervisorSnapshot';
 import { useNotesSync } from '../../lib/useNotesSync';
 import { useDeploySync } from '../../lib/useDeploySync';
 import { useFilesSync } from '../../lib/useFilesSync';
+import { useHuddleOpenSession } from '../../lib/useHuddleOpenSession';
 
 const RIGHT_MIN = 220;
 const RIGHT_MAX = 480;
@@ -50,6 +51,7 @@ export function DetachedShell({ mode }: { mode: WindowMode }) {
   useNotesSync();
   useDeploySync();
   useFilesSync();
+  useHuddleOpenSession({ fallback: false });
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
 

@@ -27,6 +27,8 @@ const SOCKET_FILE: &str = "supervisor.sock";
 pub enum HookChannel {
     Session,
     Supervisor,
+    Huddle,
+    HuddleSupervised,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
