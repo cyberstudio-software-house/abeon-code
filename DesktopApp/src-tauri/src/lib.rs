@@ -13,6 +13,8 @@ pub mod detectors;
 pub mod diagnostics;
 pub mod files;
 pub mod git;
+#[cfg(unix)]
+pub mod huddle;
 pub mod remote;
 pub mod validation;
 pub mod supervisor;
@@ -24,6 +26,10 @@ use tauri::Manager;
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+fn app_context() -> tauri::Context {
+    tauri::generate_context!()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -39,6 +45,10 @@ pub fn run() {
     }
     #[cfg(unix)]
     if let Some(code) = supervisor::entry::try_run_subcommand(&std::env::args().collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
+    #[cfg(unix)]
+    if let Some(code) = huddle::window::try_run(&std::env::args().collect::<Vec<_>>(), app_context) {
         std::process::exit(code);
     }
     diagnostics::init();
@@ -74,6 +84,8 @@ pub fn run() {
             crate::diagnostics::watch_termination_signals();
             crate::remote::startup::init_remote_bridge(app.handle().clone());
             crate::supervisor::runtime::start(app.handle().clone());
+            #[cfg(unix)]
+            crate::huddle::start(app.handle());
             let tracker = crate::deploy::tracker::DeployTracker::start(
                 app.handle().clone(),
                 app.state::<AppState>().db.clone(),
@@ -219,6 +231,8 @@ pub fn run() {
             commands::notifications::uninstall_attention_hook,
             commands::notifications::attention_hook_status,
             commands::notifications::show_attention_notification,
+            commands::settings::huddle_status,
+            commands::settings::raise_window,
             commands::supervisor::supervisor_snapshot,
             commands::supervisor::supervisor_new_conversation,
             commands::supervisor::supervisor_restart,
@@ -235,7 +249,7 @@ pub fn run() {
             commands::supervisor::supervisor_discord_pair,
             commands::supervisor::supervisor_discord_disable_global_plugin,
         ])
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building tauri application")
         .run(|_app, event| diagnostics::log_run_event(&event));
 }

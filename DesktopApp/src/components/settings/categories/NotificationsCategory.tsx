@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../../../store';
 import { tauri } from '../../../lib/tauri';
 import type { NotificationTrigger } from '../../../lib/attention';
+import type { HuddleStatus } from '../../../types';
 import { SETTINGS_CATEGORIES } from '../../../lib/settingsCategories';
 import { ConfirmDialog } from '../../dialogs/ConfirmDialog';
 import { BUTTON_CLASS, SelectField, SettingsPage, SettingsRow, SettingsSection, Switch } from '../controls';
+
+const IS_WINDOWS = navigator.platform.startsWith('Win');
+const HUDDLE_STATUS_INTERVAL_MS = 2_000;
 
 const TRIGGER_OPTIONS: { value: NotificationTrigger; label: string }[] = [
   { value: 'turnEnd', label: 'Każde zakończenie tury' },
@@ -95,10 +99,57 @@ function NotificationsSection() {
   );
 }
 
+function HuddleSection() {
+  const enabled = useStore(s => s.huddleEnabled);
+  const setEnabled = useStore(s => s.setHuddleEnabled);
+  const [status, setStatus] = useState<HuddleStatus | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      setStatus(null);
+      return;
+    }
+    let disposed = false;
+    const load = () => {
+      tauri.huddleStatus()
+        .then(value => { if (!disposed) setStatus(value); })
+        .catch(err => console.error('[huddle] status failed', err));
+    };
+    load();
+    const interval = window.setInterval(load, HUDDLE_STATUS_INTERVAL_MS);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+    };
+  }, [enabled]);
+
+  return (
+    <SettingsSection label="Eksperymentalne">
+      <SettingsRow
+        label="Widżet sesji"
+        labelId="settings-huddle-enabled"
+        description={
+          <>
+            Małe okno na wierzchu, w którym odpowiesz na prośby sesji Claude. Sesje już uruchomione trzeba wznowić.
+            {status?.state === 'failed' && (
+              <span role="alert" className="block pt-1 text-danger">
+                {status.reason} Wyłącz i włącz widżet, aby spróbować ponownie.
+              </span>
+            )}
+          </>
+        }
+      >
+        <Switch checked={enabled} onChange={setEnabled} labelledBy="settings-huddle-enabled" />
+      </SettingsRow>
+    </SettingsSection>
+  );
+}
+
 export function NotificationsCategory() {
   return (
     <SettingsPage title={SETTINGS_CATEGORIES.notifications.label} description={SETTINGS_CATEGORIES.notifications.description}>
       <NotificationsSection />
+      {!IS_WINDOWS && <HuddleSection />}
     </SettingsPage>
   );
 }

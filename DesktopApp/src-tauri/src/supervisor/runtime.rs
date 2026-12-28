@@ -17,6 +17,8 @@ use crate::db::supervisor_decisions_repo::{self, NewDecision};
 use crate::db::DbPool;
 use crate::db::{projects_repo, settings_repo};
 #[cfg(unix)]
+use crate::huddle::permissions::HuddleHookInput;
+#[cfg(unix)]
 use crate::domain::note::NOTES_CHANGED_EVENT;
 use crate::deploy::notify::{discord_payload, DiscordNotice};
 use crate::deploy::proposals::{ApprovalBase, ProposalNotices, Resolution};
@@ -291,8 +293,12 @@ impl Effects for AppEffects {
             .map_err(|error| error.to_string())?;
         let pty = self.pty.clone();
         let pty_id = pty_id.to_string();
+        #[cfg(unix)]
+        let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(SUBMIT_DELAY).await;
+            #[cfg(unix)]
+            crate::huddle::on_pty_input(&app, &pty_id, SUBMIT_KEY);
             if let Err(error) = pty.write(&pty_id, SUBMIT_KEY) {
                 eprintln!("supervisor: submit keystroke for pty {pty_id} failed: {error}");
             }
@@ -959,6 +965,10 @@ pub fn attention_filter(app: &AppHandle) -> MarkerFilter {
     })
 }
 
+pub fn hooks_served(app: &AppHandle) -> bool {
+    runtime(app).is_some_and(|runtime| runtime.is_active())
+}
+
 pub fn session_hooks_path(app: &AppHandle) -> Option<PathBuf> {
     let runtime = runtime(app)?;
     if !runtime.is_active() || runtime.effects.settings().level == SupervisorLevel::Off {
@@ -1001,6 +1011,25 @@ struct IpcRouter {
 #[cfg(unix)]
 impl IpcHandler for IpcRouter {
     fn handle(&self, req: IpcRequest) -> Pin<Box<dyn Future<Output = IpcResponse> + Send>> {
+        if let IpcRequest::Hook {
+            channel: channel @ (HookChannel::Huddle | HookChannel::HuddleSupervised),
+            input,
+            pty_id,
+        } = req
+        {
+            let has_supervisor_hooks = channel == HookChannel::HuddleSupervised;
+            let app = self.app.clone();
+            return Box::pin(async move {
+                let stdout = match serde_json::from_value::<HuddleHookInput>(input) {
+                    Ok(input) => {
+                        let input = HuddleHookInput { pty_id, has_supervisor_hooks, ..input };
+                        crate::huddle::on_hook(&app, input).await
+                    }
+                    Err(_) => None,
+                };
+                IpcResponse::Hook { stdout }
+            });
+        }
         let notes_app = self.app.clone();
         let deploy_app = self.app.clone();
         let changes = ExternalChanges {
@@ -1050,6 +1079,7 @@ async fn route(
             }
             IpcResponse::Hook { stdout: None }
         }
+        IpcRequest::Hook { channel: HookChannel::Huddle | HookChannel::HuddleSupervised, .. } => IpcResponse::Hook { stdout: None },
         IpcRequest::NotesChanged { created_note_id } => {
             (changes.notes)(created_note_id);
             IpcResponse::Ack

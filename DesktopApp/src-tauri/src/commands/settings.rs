@@ -262,7 +262,28 @@ pub fn set_setting(app: AppHandle, state: State<AppState>, key: String, value: S
     if key.starts_with("supervisor") {
         crate::supervisor::runtime::settings_changed(&app);
     }
+    #[cfg(unix)]
+    if key == crate::huddle::ENABLED_KEY {
+        crate::huddle::settings_changed(&app);
+    }
     Ok(())
+}
+
+#[tauri::command]
+pub fn raise_window(window: tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+}
+
+#[tauri::command]
+#[cfg_attr(not(unix), allow(unused_variables))]
+pub fn huddle_status(app: AppHandle) -> crate::domain::HuddleStatus {
+    #[cfg(unix)]
+    return crate::huddle::status(&app);
+    #[cfg(not(unix))]
+    crate::domain::HuddleStatus::Off
 }
 
 #[tauri::command]

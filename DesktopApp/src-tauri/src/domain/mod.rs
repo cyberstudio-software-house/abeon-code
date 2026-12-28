@@ -15,6 +15,7 @@ pub mod note;
 pub mod supervisor;
 pub mod files;
 pub mod deploy;
+pub mod huddle;
 
 pub use project::*;
 pub use action::*;
@@ -29,3 +30,4 @@ pub use subagent::*;
 pub use note::*;
 pub use supervisor::*;
 pub use files::*;
+pub use huddle::*;

@@ -80,7 +80,8 @@ export const SETTINGS_CATEGORIES: Record<SettingsCategoryId, SettingsCategory> =
       'Powiadomienia systemowe, gdy sesja czeka na Ciebie', 'Wyzwalaj na', 'Każde zakończenie tury',
       'Tylko pytania / prośby o uprawnienie', 'Oba', 'Hook Claude Code', 'Hook pytań Claude Code',
       'Tryb „tylko pytania” wymaga hooka. Instalacja dopisuje wpis do ~/.claude/settings.json (Twoje istniejące hooki zostają nienaruszone).',
-      'Zainstaluj', 'zainstalowany',
+      'Zainstaluj', 'zainstalowany', 'Eksperymentalne', 'Widżet sesji',
+      'Małe okno na wierzchu, w którym odpowiesz na prośby sesji Claude. Sesje już uruchomione trzeba wznowić.',
     ],
   },
   shortcuts: {

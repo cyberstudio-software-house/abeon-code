@@ -1,0 +1,13 @@
+@import "../styles/globals.css";
+
+html, body, #root { height: auto; }
+html, body { background: transparent; overflow: hidden; user-select: none; }
+#root { width: max-content; }
+html.huddle-opaque body { background: var(--color-bg); }
+
+@keyframes huddle-alert { 50% { opacity: 0.15; } }
+@keyframes huddle-breathe { 50% { opacity: 0.45; } }
+.huddle-blink { animation: huddle-alert 1s ease-in-out 6, huddle-breathe 3s ease-in-out 6s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .huddle-blink { animation: none; }
+}

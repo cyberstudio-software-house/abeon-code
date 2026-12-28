@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "huddle",
+  "description": "Capability for the session widget window",
+  "windows": ["huddle"],
+  "permissions": ["core:event:default"]
+}

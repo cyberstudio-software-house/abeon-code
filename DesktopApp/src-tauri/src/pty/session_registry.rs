@@ -39,6 +39,10 @@ impl SessionPtyRegistry {
         self.inner.lock().hooked.insert(pty_id.to_string());
     }
 
+    pub fn is_hooked(&self, pty_id: &str) -> bool {
+        self.inner.lock().hooked.contains(pty_id)
+    }
+
     pub fn claim(&self, session_id: &str, pty_id: &str, submitted: bool) -> SessionClaim {
         let mut inner = self.inner.lock();
         if !inner.hooked.contains(pty_id) {

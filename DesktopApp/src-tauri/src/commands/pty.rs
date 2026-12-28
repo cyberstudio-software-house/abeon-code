@@ -215,6 +215,14 @@ pub(crate) fn spawn_claude_resume(
     state.pty.spawn(app.clone(), "bash", &["-c", &cmd], &cwd, 80, 24, &env, OutputDelivery::Immediate)
 }
 
+fn claude_hooks_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    #[cfg(unix)]
+    if let Some(path) = crate::huddle::hooks_path(app) {
+        return Some(path);
+    }
+    crate::supervisor::runtime::session_hooks_path(app)
+}
+
 fn assign_hooked_pty_id(
     env: &mut std::collections::HashMap<String, String>,
     session_hooks: bool,
@@ -263,7 +271,7 @@ pub fn spawn_pty(
                 crate::validation::validate_model(m)?;
             }
             let hooks_settings = match provider {
-                Provider::Claude => crate::supervisor::runtime::session_hooks_path(&app),
+                Provider::Claude => claude_hooks_path(&app),
                 _ => None,
             };
             let cmd = append_initial_prompt(
@@ -409,11 +417,13 @@ pub fn resolve_opencode_start(
 }
 
 #[tauri::command]
-pub fn pty_write(state: State<AppState>, pty_id: String, data: String) -> AppResult<()> {
+pub fn pty_write(app: AppHandle, state: State<AppState>, pty_id: String, data: String) -> AppResult<()> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
         .map_err(|e| AppError::Other(format!("base64: {e}")))?;
     state.input_activity.observe(&pty_id, &bytes);
+    #[cfg(unix)]
+    crate::huddle::on_pty_input(&app, &pty_id, &bytes);
     state.pty.write(&pty_id, &bytes)
 }
 

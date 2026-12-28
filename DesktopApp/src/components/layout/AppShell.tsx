@@ -23,6 +23,7 @@ import { useSupervisorAutoOpen } from '../../lib/useSupervisorAutoOpen';
 import { useNotesSync } from '../../lib/useNotesSync';
 import { useDeploySync } from '../../lib/useDeploySync';
 import { useFilesSync } from '../../lib/useFilesSync';
+import { useHuddleOpenSession } from '../../lib/useHuddleOpenSession';
 import { SupervisorPanel } from '../supervisor/SupervisorPanel';
 import { openProjectPath } from '../../lib/openProject';
 import { AppHeader } from './AppHeader';
@@ -83,6 +84,7 @@ export function AppShell() {
   useNotesSync();
   useDeploySync();
   useFilesSync();
+  useHuddleOpenSession({ fallback: true });
 
   useEffect(() => {
     startActivityPolling();

@@ -807,6 +807,43 @@ Assistant, Autonomous. Spec: `docs/superpowers/specs/2026-10-28-supervisor-agent
   of it: a validation error is corrected and retried once, and the text layout is the fallback only
   when the buttons are offline or the retry fails.
 
+## Session widget (experimental)
+
+A small always-on-top window that lists live Claude sessions and answers their permission prompts.
+Off by default: Ustawienia → Powiadomienia → „Widżet sesji” (`huddleEnabled`). Spec:
+`docs/superpowers/specs/2026-12-22-agent-huddle-design.md`.
+
+- **Isolation**: the widget only reads app state. It must not change `ActiveSessionsPanel`, activity
+  detection, notifications, `QuestionCard` or `SupervisorCore`. With the switch off, sessions start with
+  exactly the same command as without the feature.
+- **Module map** (`src-tauri/src/huddle/`): `permissions` (held prompts, replies, labels), `hooks`
+  (`huddle-hooks.json`), `process` (child process and pipe), `window` (code that runs inside the child),
+  `geometry` (anchor and monitors), `mod` (wiring). Interface: `huddle.html` + `src/huddle/`, which never
+  imports the store.
+- **Hooks**: with the switch on, new Claude sessions get `<app_data>/huddle/huddle-hooks.json` instead of
+  the supervisor's file. It contains the supervisor's groups when the level is not Off, plus
+  `abeoncode hook huddle` on `PermissionRequest`, `Stop` and `UserPromptSubmit`.
+- **Held prompts**: the terminal prompt stays usable while the hook waits. „Yes” in the terminal does not
+  end the hook, so Enter or a digit written to the PTY releases the card (`on_pty_input`, called from
+  `pty_write`, the remote bridge and the supervisor's `type_into_pty`). Any new way of writing to a session
+  PTY must call it too. Sessions started with the supervisor's hooks use the `huddle-supervised` channel;
+  only for them `AskUserQuestion` stays in the app while the supervisor is on.
+- **Answers are confirmed**: the app replies to each answer with a `result` line and only then the card says
+  „Zezwolono”. The card must show everything that is approved: unknown Bash fields appear as notes.
+- **Opening a session**: `huddle:open-session` goes to every window; the one with the live tab shows it
+  (`lib/useHuddleOpenSession.ts`), the main window opens the history only if none answers.
+- **Separate process**: `abeoncode huddle`, started with `GDK_BACKEND=x11` on Linux, because a Wayland
+  window cannot keep itself on top. It must not register the single-instance plugin.
+- **Never send answers over `supervisor.sock`**: an agent's own command could connect to it and approve
+  itself. Answers travel only over the child's stdout.
+- **Main thread only**: read monitors and window geometry on the widget's main thread. Under X11 a call
+  from another thread aborts the process (`xcb_xlib_unknown_req_in_deq`).
+- **Size**: the window stays `resizable`, with equal minimum and maximum size. With `resizable(false)` GTK
+  ignores sizes below 200 × 200 px, and an invisible area around the pill would swallow clicks.
+- **Position**: `outer_position()` is off by the height of a hidden title bar under X11. `window.rs`
+  measures that offset after each move it makes and corrects drags with it. Only moves between
+  `huddle_drag` and `huddle_drop` change the saved anchor, so a disconnected monitor does not overwrite it.
+
 ## Deployment tracking
 
 Follows every push to a repository's production branch through the CI pipeline and the rollout on the
@@ -997,6 +1034,8 @@ for where the code differs from the text); manual QA list:
 
 ## Useful commands
 
+- `docker/cargo.sh <args>` — cargo in an Ubuntu 22.04 container, the same base as the release build. Use it
+  on machines without Rust. Needs `dist/` (`npm run build`) first.
 - `npm run dev` — Vite only (no Tauri shell).
 - `npm run tauri dev` — full app.
 - `npm run lint` — TS project references, no emit.
