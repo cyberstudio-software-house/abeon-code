@@ -95,8 +95,36 @@ pub fn project_usage(
     Ok(summary)
 }
 
-#[tauri::command(async)]
-pub fn provider_limits(provider: Provider) -> AppResult<ProviderLimits> {
+const CLAUDE_LIMITS_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+async fn claude_limits(state: &AppState) -> ProviderLimits {
+    let cached = state.claude_limits.lock().clone();
+    if let Some((checked_at, limits)) = cached {
+        if checked_at.elapsed() < CLAUDE_LIMITS_TTL {
+            return limits;
+        }
+    }
+    let Some(binary) = crate::commands::models::locate_binary(state, "claude") else {
+        return ProviderLimits::default();
+    };
+    let env = crate::commands::models::shell_env(state);
+    let Some(limits) =
+        crate::sessions::limits::probe_claude_limits(&binary, env, &std::env::temp_dir()).await
+    else {
+        return ProviderLimits::default();
+    };
+    *state.claude_limits.lock() = Some((std::time::Instant::now(), limits.clone()));
+    limits
+}
+
+#[tauri::command]
+pub async fn provider_limits(
+    state: State<'_, AppState>,
+    provider: Provider,
+) -> AppResult<ProviderLimits> {
+    if provider == Provider::Claude {
+        return Ok(claude_limits(&state).await);
+    }
     let home = dirs::home_dir().ok_or_else(|| AppError::Other("no home".into()))?;
     Ok(crate::sessions::limits::read_provider_limits(&home, provider))
 }

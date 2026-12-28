@@ -215,7 +215,7 @@ fn parse_effort_levels(help: &str) -> Option<Vec<String>> {
     (!levels.is_empty()).then_some(levels)
 }
 
-fn shell_env(state: &AppState) -> HashMap<String, String> {
+pub(crate) fn shell_env(state: &AppState) -> HashMap<String, String> {
     state
         .db
         .get()

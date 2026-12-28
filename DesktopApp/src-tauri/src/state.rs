@@ -126,6 +126,7 @@ pub struct AppState {
     pub project_usage_cache: Mutex<HashMap<i64, (i64, crate::domain::UsageSummary)>>,
     /// Cached result of `detect_claude_options`; populated on first call, bypassed by `force`.
     pub claude_options: Mutex<Option<crate::domain::ClaudeOptions>>,
+    pub claude_limits: Mutex<Option<(std::time::Instant, crate::domain::ProviderLimits)>>,
     pub pending_open_paths: Mutex<Vec<crate::cli::request::OpenRequest>>,
     pub cli_frontend_ready: Mutex<bool>,
     pub supervisor: Mutex<Option<Arc<SupervisorCore>>>,
@@ -146,6 +147,7 @@ impl AppState {
             clipboard_images: Mutex::new(HashMap::new()),
             project_usage_cache: Mutex::new(HashMap::new()),
             claude_options: Mutex::new(None),
+            claude_limits: Mutex::new(None),
             pending_open_paths: Mutex::new(Vec::new()),
             cli_frontend_ready: Mutex::new(false),
             supervisor: Mutex::new(None),
