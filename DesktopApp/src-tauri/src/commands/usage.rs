@@ -95,26 +95,28 @@ pub fn project_usage(
     Ok(summary)
 }
 
-const CLAUDE_LIMITS_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+fn limits_probe_dir() -> Option<PathBuf> {
+    let dir = dirs::data_local_dir()?
+        .join("pl.cyberstudio.abeoncode")
+        .join("limits-probe");
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+async fn probe_limits(state: &AppState) -> Option<ProviderLimits> {
+    let binary = crate::commands::models::locate_command(state, "claude")?;
+    let env = crate::commands::models::shell_env(state);
+    let workdir = limits_probe_dir()?;
+    crate::sessions::limits::probe_claude_limits(&binary, env, &workdir).await
+}
 
 async fn claude_limits(state: &AppState) -> ProviderLimits {
-    let cached = state.claude_limits.lock().clone();
-    if let Some((checked_at, limits)) = cached {
-        if checked_at.elapsed() < CLAUDE_LIMITS_TTL {
-            return limits;
-        }
+    let mut cache = state.claude_limits.lock().await;
+    if let Some(limits) = cache.fresh(std::time::Instant::now()) {
+        return limits;
     }
-    let Some(binary) = crate::commands::models::locate_binary(state, "claude") else {
-        return ProviderLimits::default();
-    };
-    let env = crate::commands::models::shell_env(state);
-    let Some(limits) =
-        crate::sessions::limits::probe_claude_limits(&binary, env, &std::env::temp_dir()).await
-    else {
-        return ProviderLimits::default();
-    };
-    *state.claude_limits.lock() = Some((std::time::Instant::now(), limits.clone()));
-    limits
+    let probed = probe_limits(state).await;
+    cache.record(probed, std::time::Instant::now(), chrono::Utc::now().timestamp())
 }
 
 #[tauri::command]

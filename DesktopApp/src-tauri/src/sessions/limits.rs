@@ -6,19 +6,76 @@ use std::collections::HashMap;
 use std::io::BufRead;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 const SHORT_WINDOW_MINUTES: u64 = 300;
 const WEEKLY_WINDOW_MINUTES: u64 = 7 * 24 * 60;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+const CLAUDE_LIMITS_TTL: Duration = Duration::from_secs(120);
+const EMPTY_RETRY_DELAY: Duration = Duration::from_secs(30);
+const MAX_LIMITS_AGE: Duration = Duration::from_secs(30 * 60);
+const EXIT_GRACE: Duration = Duration::from_secs(2);
+const PROBE_ARGS: [&str; 10] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--settings",
+    r#"{"disableAllHooks":true}"#,
+];
 const INIT_REQUEST: &str =
     r#"{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}"#;
 const USAGE_REQUEST: &str =
-    r#"{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage"}}"#;
+    r#"{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}"#;
+const PLAIN_USAGE_REQUEST: &str =
+    r#"{"type":"control_request","request_id":"usage-plain","request":{"subtype":"get_usage"}}"#;
+
+#[derive(Default)]
+pub struct ClaudeLimitsCache {
+    checked_at: Option<Instant>,
+    succeeded_at: Option<Instant>,
+    limits: ProviderLimits,
+}
+
+impl ClaudeLimitsCache {
+    pub fn fresh(&self, now: Instant) -> Option<ProviderLimits> {
+        let checked_at = self.checked_at?;
+        let ttl = if self.succeeded_at.is_some() { CLAUDE_LIMITS_TTL } else { EMPTY_RETRY_DELAY };
+        (now.duration_since(checked_at) < ttl).then(|| self.limits.clone())
+    }
+
+    pub fn record(
+        &mut self,
+        probed: Option<ProviderLimits>,
+        now: Instant,
+        unix_now: i64,
+    ) -> ProviderLimits {
+        self.checked_at = Some(now);
+        if let Some(limits) = probed {
+            self.succeeded_at = Some(now);
+            self.limits = limits;
+            return self.limits.clone();
+        }
+        if self.succeeded_at.is_some_and(|at| now.duration_since(at) > MAX_LIMITS_AGE) {
+            self.succeeded_at = None;
+            self.limits = ProviderLimits::default();
+        }
+        let running =
+            |window: &RateLimitWindow| window.resets_at.is_none_or(|resets_at| resets_at > unix_now);
+        self.limits.short_window = self.limits.short_window.take().filter(running);
+        self.limits.weekly = self.limits.weekly.take().filter(running);
+        self.limits.clone()
+    }
+}
 
 #[derive(Deserialize)]
 struct ClaudeUsageResponse {
+    rate_limits_available: Option<bool>,
     rate_limits: Option<ClaudeLimits>,
 }
 
@@ -50,23 +107,22 @@ fn claude_window(value: Option<ClaudeWindow>, window_minutes: u64) -> Option<Rat
     })
 }
 
-pub fn parse_claude_usage(response: &Value) -> ProviderLimits {
-    let Some(limits) = serde_json::from_value::<ClaudeUsageResponse>(response.clone())
-        .ok()
-        .and_then(|parsed| parsed.rate_limits)
-    else {
-        return ProviderLimits::default();
+pub fn parse_claude_usage(response: &Value) -> Option<ProviderLimits> {
+    let parsed = ClaudeUsageResponse::deserialize(response).ok()?;
+    let Some(limits) = parsed.rate_limits else {
+        return (parsed.rate_limits_available == Some(false)).then(ProviderLimits::default);
     };
-    ProviderLimits {
+    Some(ProviderLimits {
         short_window: claude_window(limits.five_hour, SHORT_WINDOW_MINUTES),
         weekly: claude_window(limits.seven_day, WEEKLY_WINDOW_MINUTES),
-    }
+    })
 }
 
 #[derive(Debug)]
 enum ProbeStep {
     Send(&'static str),
     Done(ProviderLimits),
+    Failed,
     Continue,
 }
 
@@ -83,16 +139,29 @@ fn probe_step(line: &str) -> ProbeStep {
     let success = response.get("subtype").and_then(Value::as_str) == Some("success");
     match response.get("request_id").and_then(Value::as_str) {
         Some("init") if success => ProbeStep::Send(USAGE_REQUEST),
-        Some("init") => ProbeStep::Done(ProviderLimits::default()),
-        Some("usage") => ProbeStep::Done(
-            response
-                .get("response")
-                .filter(|_| success)
-                .map(parse_claude_usage)
-                .unwrap_or_default(),
-        ),
+        Some("usage" | "usage-plain") if success => response
+            .get("response")
+            .and_then(parse_claude_usage)
+            .map_or(ProbeStep::Failed, ProbeStep::Done),
+        Some("usage") => ProbeStep::Send(PLAIN_USAGE_REQUEST),
+        Some("init" | "usage-plain") => ProbeStep::Failed,
         _ => ProbeStep::Continue,
     }
+}
+
+async fn stop(mut child: tokio::process::Child) {
+    #[cfg(unix)]
+    let group = child.id();
+    if tokio::time::timeout(EXIT_GRACE, child.wait()).await.is_err() {
+        let _ = child.start_kill();
+    }
+    #[cfg(unix)]
+    if let Some(group) = group.and_then(|id| libc::pid_t::try_from(id).ok()) {
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+    let _ = child.wait().await;
 }
 
 pub async fn probe_claude_limits(
@@ -100,8 +169,11 @@ pub async fn probe_claude_limits(
     env: HashMap<String, String>,
     workdir: &Path,
 ) -> Option<ProviderLimits> {
-    let mut child = tokio::process::Command::new(binary)
-        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
+    let mut command = tokio::process::Command::new(binary);
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
+        .args(PROBE_ARGS)
         .envs(env)
         .current_dir(workdir)
         .stdin(Stdio::piped())
@@ -120,13 +192,15 @@ pub async fn probe_claude_limits(
                     stdin.write_all(format!("{request}\n").as_bytes()).await.ok()?
                 }
                 ProbeStep::Done(limits) => return Some(limits),
+                ProbeStep::Failed => return None,
                 ProbeStep::Continue => {}
             }
         }
         None
     };
     let result = tokio::time::timeout(PROBE_TIMEOUT, exchange).await.ok().flatten();
-    let _ = child.kill().await;
+    drop(stdin);
+    stop(child).await;
     result
 }
 
@@ -209,7 +283,7 @@ mod tests {
             }
         }"#).unwrap();
 
-        let result = parse_claude_usage(&response);
+        let result = parse_claude_usage(&response).unwrap();
 
         let short = result.short_window.unwrap();
         assert_eq!(short.used_percent, 23.6);
@@ -226,10 +300,18 @@ mod tests {
         let response: Value =
             serde_json::from_str(r#"{"rate_limits_available": false, "rate_limits": null}"#).unwrap();
 
-        let result = parse_claude_usage(&response);
+        let result = parse_claude_usage(&response).unwrap();
 
         assert!(result.short_window.is_none());
         assert!(result.weekly.is_none());
+        for unusable in [
+            r#"{"rate_limits_available": true, "rate_limits": null}"#,
+            r#"{"rate_limits": null}"#,
+            r#"{"rate_limits": {"five_hour": {"utilization": "many"}}}"#,
+        ] {
+            let response: Value = serde_json::from_str(unusable).unwrap();
+            assert!(parse_claude_usage(&response).is_none(), "{unusable}");
+        }
     }
 
     #[test]
@@ -249,7 +331,129 @@ mod tests {
         let failed = probe_step(
             r#"{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"unknown subtype"}}"#,
         );
-        assert!(matches!(failed, ProbeStep::Done(ref l) if l.short_window.is_none() && l.weekly.is_none()));
+        assert!(matches!(failed, ProbeStep::Send(PLAIN_USAGE_REQUEST)));
+        let failed_again = probe_step(
+            r#"{"type":"control_response","response":{"subtype":"error","request_id":"usage-plain","error":"no"}}"#,
+        );
+        assert!(matches!(failed_again, ProbeStep::Failed));
+        let refused = probe_step(
+            r#"{"type":"control_response","response":{"subtype":"error","request_id":"init","error":"no"}}"#,
+        );
+        assert!(matches!(refused, ProbeStep::Failed));
+    }
+
+    fn window(used_percent: f64, resets_at: Option<i64>) -> Option<RateLimitWindow> {
+        Some(RateLimitWindow { used_percent, window_minutes: 300, resets_at })
+    }
+
+    #[test]
+    fn a_failed_probe_keeps_the_last_limits_and_waits_before_the_next_one() {
+        let start = Instant::now();
+        let mut cache = ClaudeLimitsCache::default();
+        assert!(cache.fresh(start).is_none());
+        let limits = ProviderLimits { short_window: window(20.0, Some(1_000)), weekly: window(80.0, Some(9_000)) };
+        cache.record(Some(limits), start, 500);
+        let later = start + CLAUDE_LIMITS_TTL;
+        assert!(cache.fresh(later).is_none());
+
+        let kept = cache.record(None, later, 600);
+
+        assert_eq!(kept.short_window.unwrap().used_percent, 20.0);
+        assert_eq!(kept.weekly.unwrap().used_percent, 80.0);
+        assert!(cache.fresh(later + Duration::from_secs(60)).is_some());
+    }
+
+    #[test]
+    fn without_any_limits_the_next_probe_comes_sooner() {
+        let now = Instant::now();
+        let mut cache = ClaudeLimitsCache::default();
+        cache.record(None, now, 0);
+        assert!(cache.fresh(now + Duration::from_secs(5)).is_some());
+        assert!(cache.fresh(now + EMPTY_RETRY_DELAY).is_none());
+    }
+
+    #[test]
+    fn limits_that_cannot_be_refreshed_expire() {
+        let now = Instant::now();
+        let mut cache = ClaudeLimitsCache::default();
+        let limits = ProviderLimits { short_window: window(20.0, None), weekly: window(80.0, Some(9_000)) };
+        cache.record(Some(limits), now, 0);
+        assert!(cache.record(None, now + MAX_LIMITS_AGE, 0).short_window.is_some());
+
+        let expired = cache.record(None, now + MAX_LIMITS_AGE + Duration::from_secs(1), 0);
+
+        assert!(expired.short_window.is_none());
+        assert!(expired.weekly.is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn stopping_a_probe_also_stops_what_a_shim_started() {
+        let dir = TempDir::new().unwrap();
+        let pid_file = dir.path().join("pid");
+        let child = tokio::process::Command::new("sh")
+            .args(["-c", &format!("sleep 60 & echo $! > {}; exit 0", pid_file.display())])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        while fs::read_to_string(&pid_file).unwrap_or_default().trim().is_empty() {
+            assert!(child.id().is_some());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let orphan: libc::pid_t = fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+
+        stop(child).await;
+
+        let running = || {
+            fs::read_to_string(format!("/proc/{orphan}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
+        };
+        for _ in 0..100 {
+            if !running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the shim's child is still running");
+    }
+
+    #[test]
+    fn a_failed_probe_drops_windows_that_have_already_reset() {
+        let now = Instant::now();
+        let mut cache = ClaudeLimitsCache::default();
+        let limits = ProviderLimits { short_window: window(20.0, Some(1_000)), weekly: window(80.0, Some(9_000)) };
+        cache.record(Some(limits), now, 500);
+
+        let kept = cache.record(None, now, 1_000);
+
+        assert!(kept.short_window.is_none());
+        assert!(kept.weekly.is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_probe_runs_in_its_workdir_without_hooks_or_mcp_servers() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        let binary = dir.path().join("claude");
+        fs::write(&binary, concat!(
+            "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nread init\n",
+            r#"echo '{"type":"control_response","response":{"subtype":"success","request_id":"init","response":{}}}'"#,
+            "\nread usage\n",
+            r#"echo '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits":{"five_hour":{"utilization":7}}}}}'"#,
+            "\n",
+        )).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let workdir = dir.path().join("private");
+        fs::create_dir(&workdir).unwrap();
+
+        let limits = probe_claude_limits(&binary, HashMap::new(), &workdir).await.unwrap();
+
+        assert_eq!(limits.short_window.unwrap().used_percent, 7.0);
+        let seen = fs::read_to_string(workdir.join("seen")).unwrap();
+        assert!(seen.lines().next().unwrap().ends_with("/private"));
+        assert!(seen.contains(r#"{"disableAllHooks":true}"#));
+        assert!(seen.contains("--strict-mcp-config"));
+        assert!(seen.contains("--no-session-persistence"));
     }
 
     #[test]
