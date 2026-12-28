@@ -119,7 +119,15 @@ fn build_models(tokens: Vec<String>, source: &str) -> Vec<DetectedModel> {
     out
 }
 
-pub(crate) fn locate_binary(state: &AppState, name: &str) -> Option<PathBuf> {
+fn find_in_path(path_var: &str, name: &str) -> Option<PathBuf> {
+    path_var
+        .split(':')
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| Path::new(dir).join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+fn find_on_shell_path(state: &AppState, name: &str) -> Option<PathBuf> {
     let path_var = state
         .db
         .get()
@@ -127,19 +135,18 @@ pub(crate) fn locate_binary(state: &AppState, name: &str) -> Option<PathBuf> {
         .map(|conn| resolve_shell(&conn))
         .map(|shell| ensure_shell_env(state, &shell))
         .and_then(|env| env.get("PATH").cloned())
-        .or_else(|| std::env::var("PATH").ok());
-    if let Some(path_var) = path_var {
-        for dir in path_var.split(':') {
-            if dir.is_empty() {
-                continue;
-            }
-            let candidate = Path::new(dir).join(name);
-            if candidate.is_file() {
-                return Some(std::fs::canonicalize(&candidate).unwrap_or(candidate));
-            }
-        }
-    }
-    default_binary_path(name)
+        .or_else(|| std::env::var("PATH").ok())?;
+    find_in_path(&path_var, name)
+}
+
+pub(crate) fn locate_command(state: &AppState, name: &str) -> Option<PathBuf> {
+    find_on_shell_path(state, name).or_else(|| default_binary_path(name))
+}
+
+pub(crate) fn locate_binary(state: &AppState, name: &str) -> Option<PathBuf> {
+    find_on_shell_path(state, name)
+        .map(|path| std::fs::canonicalize(&path).unwrap_or(path))
+        .or_else(|| default_binary_path(name))
 }
 
 fn default_binary_path_for(name: &str, home: Option<&Path>) -> Option<PathBuf> {
@@ -215,7 +222,7 @@ fn parse_effort_levels(help: &str) -> Option<Vec<String>> {
     (!levels.is_empty()).then_some(levels)
 }
 
-fn shell_env(state: &AppState) -> HashMap<String, String> {
+pub(crate) fn shell_env(state: &AppState) -> HashMap<String, String> {
     state
         .db
         .get()
@@ -290,6 +297,20 @@ mod tests {
         let toks = scan_aliases(blob);
         assert!(toks.contains(&"claude-opus-4-8".to_string()));
         assert!(toks.contains(&"claude-sonnet-4-6".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_found_on_the_path_keeps_its_shim_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("volta-shim");
+        std::fs::write(&shim, "").unwrap();
+        let command = dir.path().join("claude");
+        std::os::unix::fs::symlink(&shim, &command).unwrap();
+        let path_var = format!("/nonexistent::{}", dir.path().display());
+
+        assert_eq!(find_in_path(&path_var, "claude"), Some(command));
+        assert_eq!(find_in_path(&path_var, "codex"), None);
     }
 
     #[test]

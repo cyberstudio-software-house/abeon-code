@@ -95,8 +95,38 @@ pub fn project_usage(
     Ok(summary)
 }
 
-#[tauri::command(async)]
-pub fn provider_limits(provider: Provider) -> AppResult<ProviderLimits> {
+fn limits_probe_dir() -> Option<PathBuf> {
+    let dir = dirs::data_local_dir()?
+        .join("pl.cyberstudio.abeoncode")
+        .join("limits-probe");
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+async fn probe_limits(state: &AppState) -> Option<ProviderLimits> {
+    let binary = crate::commands::models::locate_command(state, "claude")?;
+    let env = crate::commands::models::shell_env(state);
+    let workdir = limits_probe_dir()?;
+    crate::sessions::limits::probe_claude_limits(&binary, env, &workdir).await
+}
+
+async fn claude_limits(state: &AppState) -> ProviderLimits {
+    let mut cache = state.claude_limits.lock().await;
+    if let Some(limits) = cache.fresh(std::time::Instant::now()) {
+        return limits;
+    }
+    let probed = probe_limits(state).await;
+    cache.record(probed, std::time::Instant::now(), chrono::Utc::now().timestamp())
+}
+
+#[tauri::command]
+pub async fn provider_limits(
+    state: State<'_, AppState>,
+    provider: Provider,
+) -> AppResult<ProviderLimits> {
+    if provider == Provider::Claude {
+        return Ok(claude_limits(&state).await);
+    }
     let home = dirs::home_dir().ok_or_else(|| AppError::Other("no home".into()))?;
     Ok(crate::sessions::limits::read_provider_limits(&home, provider))
 }
